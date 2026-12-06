@@ -1,0 +1,320 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ExternalLink, FolderOpen, GitBranch, MessageCircle } from "lucide-react";
+import { requireActor } from "@/platform/auth/actor";
+import { employeeOptions, getProject, projectActivity, projectRoleOptions, userNames } from "@/modules/projects/queries";
+import { clientOptions } from "@/modules/clients/queries";
+import { projectPriorityLabel, projectStatusLabel, projectStatusTone } from "@/modules/projects/schema";
+import { EditProjectButton } from "@/modules/projects/components/project-forms";
+import { MilestonesList, RequirementsList, StatusButton, TeamList } from "@/modules/projects/components/project-parts";
+import { Page } from "@/platform/ui/page";
+import { Group, KV } from "@/platform/ui/group";
+import { Badge } from "@/platform/ui/badge";
+import { Button } from "@/platform/ui/button";
+import { SegmentedLinks } from "@/platform/ui/segmented";
+import { Due, Progress } from "@/platform/ui/due";
+import { formatMoney } from "@/platform/money";
+import { relativeTime, shortDate, toISODate } from "@/platform/lib/dates";
+import * as A from "../actions";
+import { listTickets } from "@/modules/work/tickets-queries";
+import { TicketTable } from "@/modules/work/components/ticket-table";
+import { NewTicketButton } from "@/modules/work/components/ticket-forms";
+import { openTicketAction } from "../../tickets/actions";
+import { listDocuments, studioOptions, templateOptions } from "@/modules/documents/queries";
+import { DocumentTable } from "@/modules/documents/components/document-table";
+import { NewDocumentButton } from "@/modules/documents/components/new-document";
+import { createDocumentAction } from "../../documents/actions";
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const actor = await requireActor();
+  const p = await getProject(actor, (await params).id);
+  return { title: p ? `${p.name} · ${p.code}` : "Project" };
+}
+
+const TABS = ["overview", "requirements", "team", "tickets", "documents", "activity"] as const;
+type Tab = (typeof TABS)[number];
+
+export default async function ProjectPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }> }) {
+  const actor = await requireActor();
+  const { id } = await params;
+  const p = await getProject(actor, id);
+  if (!p) notFound();
+  const tab: Tab = (TABS as readonly string[]).includes((await searchParams).tab ?? "") ? ((await searchParams).tab as Tab) : "overview";
+  const canEdit = actor.can("projects.update", id);
+  const canManageTeam = actor.can("projects.members.manage", id);
+  const done = p.status === "DELIVERED" || p.status === "CLOSED" || p.status === "CANCELLED";
+  const reqDone = p.requirements.filter((r) => r.done).length;
+  const base = `/manage/projects/${id}`;
+
+  const [clients, people, roles, activity] = await Promise.all([
+    canEdit ? clientOptions() : Promise.resolve([]),
+    canManageTeam && tab === "team" ? employeeOptions() : Promise.resolve([]),
+    canManageTeam && tab === "team" ? projectRoleOptions() : Promise.resolve([]),
+    tab === "activity" || tab === "overview" ? projectActivity(id, tab === "activity" ? 200 : 8) : Promise.resolve([]),
+  ]);
+  const names = await userNames(activity.map((a) => a.actorId));
+  const tickets = tab === "tickets" ? await listTickets(actor, { view: "all", projectId: id }) : [];
+  const closedTickets = tab === "tickets" ? await listTickets(actor, { view: "closed", projectId: id }) : [];
+  const canDocs = actor.can("documents.view", id);
+  const [docs, docOpts, docTemplates] =
+    tab === "documents" && canDocs ? await Promise.all([listDocuments(actor, { projectId: id, status: "all" }), studioOptions(actor), templateOptions()]) : [[], null, []];
+  const newDoc = (kind: "QUOTATION" | "INVOICE", variant?: "secondary") =>
+    docOpts && actor.can(kind === "QUOTATION" ? "documents.quote.create" : "documents.invoice.create", id) ? (
+      <NewDocumentButton
+        kind={kind}
+        variant={variant}
+        action={createDocumentAction}
+        clients={docOpts.clients}
+        projects={docOpts.projects}
+        templates={docTemplates}
+        clientId={p.clientId}
+        projectId={id}
+      />
+    ) : null;
+
+  const members = p.members.map((m) => ({
+    id: m.id,
+    name: m.employee.fullName,
+    designation: m.employee.designation?.name ?? null,
+    role: m.role.name,
+    roleKey: m.role.key,
+    payBasis: m.payBasis,
+    since: m.fromOn ? shortDate(m.fromOn) : null,
+    hasAccount: Boolean(m.employee.userId),
+  }));
+
+  return (
+    <Page
+      title={p.name}
+      width="wide"
+      back={{ href: "/manage/projects", label: "Projects" }}
+      subtitle={
+        <span className="flex flex-wrap items-center gap-2">
+          <Badge tone={projectStatusTone[p.status]}>{projectStatusLabel[p.status]}</Badge>
+          <span className="num">{p.code}</span>
+          <span aria-hidden>·</span>
+          <Link href={`/manage/clients/${p.client.id}`} className="text-accent hover:underline">
+            {p.client.name}
+          </Link>
+        </span>
+      }
+      actions={
+        <>
+          {p.channel && actor.can("messages.use") && (
+            <Button asChild size="sm" variant="secondary">
+              <Link href={`/manage/messages/${p.channel.id}`}>
+                <MessageCircle /> Channel
+              </Link>
+            </Button>
+          )}
+          {canEdit && <StatusButton action={A.changeStatusAction.bind(null, id)} status={p.status} />}
+          {canEdit && (
+            <EditProjectButton
+              action={A.updateProjectAction.bind(null, id)}
+              clients={clients.map((c) => ({ id: c.id, name: c.name, code: c.code }))}
+              values={{
+                name: p.name,
+                clientId: p.clientId,
+                summary: p.summary,
+                status: p.status,
+                priority: p.priority,
+                startOn: toISODate(p.startOn),
+                clientDeliveryOn: toISODate(p.clientDeliveryOn),
+                internalDeliveryOn: toISODate(p.internalDeliveryOn),
+                driveUrl: p.driveUrl,
+                repoUrl: p.repoUrl,
+                currency: p.currency,
+              }}
+            />
+          )}
+        </>
+      }
+    >
+      <SegmentedLinks
+        className="mb-6"
+        value={tab}
+        options={[
+          { value: "overview", label: "Overview", href: base },
+          { value: "requirements", label: "Requirements", count: p.requirements.length, href: `${base}?tab=requirements` },
+          { value: "team", label: "Team", count: p.members.length, href: `${base}?tab=team` },
+          { value: "tickets", label: "Tickets", count: p._count.tickets, href: `${base}?tab=tickets` },
+          ...(canDocs ? [{ value: "documents", label: "Quotes & invoices", href: `${base}?tab=documents` }] : []),
+          { value: "activity", label: "Activity", href: `${base}?tab=activity` },
+        ]}
+      />
+
+      {tab === "overview" && (
+        <div className="grid gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <div className="space-y-8">
+            {p.summary && (
+              <Group title="About">
+                <p className="whitespace-pre-wrap px-4 py-3 text-body leading-relaxed">{p.summary}</p>
+              </Group>
+            )}
+            <Group title="Delivery">
+              <KV label="Internal delivery">
+                <Due date={p.internalDeliveryOn} done={done} className="text-right" />
+              </KV>
+              <KV label="Client delivery (original)">
+                <Due date={p.clientDeliveryOn} done={done} className="text-right" />
+              </KV>
+              <KV label="Started">{p.startOn ? shortDate(p.startOn) : null}</KV>
+              <KV label="Requirements">{p.requirements.length ? <Progress value={reqDone} total={p.requirements.length} className="ml-auto w-40" /> : null}</KV>
+              <KV label="Open issues">
+                <span className="num">{p._count.tickets}</span>
+              </KV>
+              <KV label="Priority">{projectPriorityLabel[p.priority]}</KV>
+              {p.canSeeMoney && <KV label="Contract value">{p.contractMinor !== null ? <span className="num">{formatMoney(p.contractMinor, p.currency)}</span> : "Set when a quotation is accepted"}</KV>}
+            </Group>
+            <MilestonesList
+              items={p.milestones.map((m) => ({ id: m.id, title: m.title, dueOn: toISODate(m.dueOn), doneAt: m.doneAt?.toISOString() ?? null }))}
+              canEdit={canEdit}
+              addAction={A.addMilestoneAction.bind(null, id)}
+              updateAction={A.updateMilestoneAction}
+              removeAction={A.removeMilestoneAction}
+              toggleAction={A.toggleMilestoneAction}
+            />
+          </div>
+          <div className="space-y-8">
+            <Group title="Client">
+              <KV label="Name">
+                <Link href={`/manage/clients/${p.client.id}`} className="text-accent">
+                  {p.client.name}
+                </Link>
+              </KV>
+              <KV label="Phone">{p.client.phone ? <a href={`tel:${p.client.phone}`}>{p.client.phone}</a> : null}</KV>
+              <KV label="Email">{p.client.email}</KV>
+              {p.intake && (
+                <KV label="Requirements">
+                  <Link href={`/manage/clients/${p.client.id}/requirements/${p.intake.id}`} className="text-accent">
+                    {p.intake.title}
+                  </Link>
+                </KV>
+              )}
+            </Group>
+            <Group title="Links">
+              <KV label={<span className="inline-flex items-center gap-2"><FolderOpen className="size-4" /> Drive folder</span>}>
+                {p.driveUrl ? (
+                  <a href={p.driveUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-accent">
+                    Open <ExternalLink className="size-3.5" />
+                  </a>
+                ) : null}
+              </KV>
+              <KV label={<span className="inline-flex items-center gap-2"><GitBranch className="size-4" /> Repository</span>}>
+                {p.repoUrl ? (
+                  <a href={p.repoUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-accent">
+                    Open <ExternalLink className="size-3.5" />
+                  </a>
+                ) : null}
+              </KV>
+            </Group>
+            <Group title="Team" action={<Link href={`${base}?tab=team`} className="text-subhead text-accent">See all</Link>}>
+              {members.length === 0 ? (
+                <p className="px-4 py-3 text-body text-fg-2">Nobody assigned yet.</p>
+              ) : (
+                members.slice(0, 6).map((m) => (
+                  <KV key={m.id} label={m.name}>
+                    <span className="text-fg-2">{m.role}</span>
+                  </KV>
+                ))
+              )}
+            </Group>
+            <Group title="Recent activity" action={<Link href={`${base}?tab=activity`} className="text-subhead text-accent">See all</Link>}>
+              {activity.length === 0 ? (
+                <p className="px-4 py-3 text-body text-fg-2">Nothing yet.</p>
+              ) : (
+                activity.map((a) => (
+                  <div key={String(a.id)} className="px-4 py-2.5">
+                    <p className="text-body text-fg">{a.summary}</p>
+                    <p className="text-subhead text-fg-2">
+                      {names.get(a.actorId ?? "") ?? "System"} · {relativeTime(a.createdAt)}
+                    </p>
+                  </div>
+                ))
+              )}
+            </Group>
+          </div>
+        </div>
+      )}
+
+      {tab === "requirements" && (
+        <RequirementsList
+          items={p.requirements.map((r) => ({ id: r.id, title: r.title, detail: r.detail, acceptance: r.acceptance, done: r.done }))}
+          canEdit={canEdit}
+          canTick={canEdit || actor.access.memberProjectIds.has(id)}
+          addAction={A.addRequirementAction.bind(null, id)}
+          updateAction={A.updateRequirementAction}
+          removeAction={A.removeRequirementAction}
+          toggleAction={A.toggleRequirementAction}
+          reorderAction={A.reorderRequirementsAction.bind(null, id)}
+        />
+      )}
+
+      {tab === "team" && (
+        <TeamList
+          members={members}
+          canManage={canManageTeam}
+          addAction={A.addMemberAction.bind(null, id)}
+          removeAction={A.removeMemberAction}
+          people={people.map((e) => ({ id: e.id, fullName: e.fullName, payBasis: e.payBasis, designation: e.designation?.name ?? null }))}
+          roles={roles}
+        />
+      )}
+
+      {tab === "tickets" && (
+        <div className="space-y-8">
+          <section>
+            <div className="flex items-end justify-between gap-3 px-4 pb-2">
+              <h2 className="text-headline font-semibold">Open tickets</h2>
+              {actor.can("tickets.create", id) && <NewTicketButton action={openTicketAction} projects={[]} projectId={id} />}
+            </div>
+            <TicketTable rows={tickets} showProject={false} empty={{ title: "No open tickets", text: "Tasks, issues, change requests and support requests for this project appear here." }} />
+          </section>
+          {closedTickets.length > 0 && (
+            <section>
+              <h2 className="px-4 pb-2 text-headline font-semibold">Closed</h2>
+              <TicketTable rows={closedTickets} showProject={false} />
+            </section>
+          )}
+        </div>
+      )}
+
+      {tab === "documents" && canDocs && (
+        <section>
+          <div className="flex flex-wrap items-end justify-between gap-3 px-4 pb-2">
+            <h2 className="text-headline font-semibold">Quotations, invoices and receipts</h2>
+            <div className="flex gap-2">
+              {newDoc("INVOICE", "secondary")}
+              {newDoc("QUOTATION")}
+            </div>
+          </div>
+          {docs.length === 0 ? (
+            <p className="rounded-group border border-separator bg-surface px-4 py-6 text-body text-fg-2">No quotation yet. Start one and it opens in the studio with this client and project filled in.</p>
+          ) : (
+            <DocumentTable rows={docs} showKind showReceived />
+          )}
+        </section>
+      )}
+
+      {tab === "activity" && (
+        <Group title="Activity" description="Every change to this project, newest first.">
+          {activity.length === 0 ? (
+            <p className="px-4 py-3 text-body text-fg-2">Nothing yet.</p>
+          ) : (
+            activity.map((a) => (
+              <div key={String(a.id)} className="flex items-baseline justify-between gap-4 px-4 py-2.5">
+                <p className="min-w-0 text-body text-fg">
+                  <span className="font-medium">{names.get(a.actorId ?? "") ?? "System"}</span> <span className="text-fg-2">·</span> {a.summary}
+                </p>
+                <time className="shrink-0 text-subhead text-fg-2" dateTime={a.createdAt.toISOString()}>
+                  {relativeTime(a.createdAt)}
+                </time>
+              </div>
+            ))
+          )}
+        </Group>
+      )}
+    </Page>
+  );
+}
