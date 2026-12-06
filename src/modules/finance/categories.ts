@@ -1,0 +1,16 @@
+export const DEFAULT_LEDGER_CATEGORIES: { key: string; name: string; direction: "IN" | "OUT" | null }[] = [
+  { key: "client_payment", name: "Client payment", direction: "IN" },
+  { key: "advance", name: "Upfront / advance", direction: "IN" },
+  { key: "other_income", name: "Other income", direction: "IN" },
+  { key: "salary", name: "Salary", direction: "OUT" },
+  { key: "project_payout", name: "Project-basis payout", direction: "OUT" },
+  { key: "software", name: "Software & licences", direction: "OUT" },
+  { key: "hosting", name: "Hosting & domains", direction: "OUT" },
+  { key: "infrastructure", name: "Infrastructure", direction: "OUT" },
+  { key: "professional_fees", name: "Audit & professional fees", direction: "OUT" },
+  { key: "travel", name: "Travel & transport", direction: "OUT" },
+  { key: "office", name: "Office & overhead", direction: "OUT" },
+  { key: "marketing", name: "Marketing", direction: "OUT" },
+  { key: "other_expense", name: "Other expense", direction: "OUT" },
+  { key: "adjustment", name: "Adjustment", direction: null },
+];
