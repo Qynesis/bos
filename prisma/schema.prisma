@@ -1,0 +1,1178 @@
+// Qynesis BOS database schema. Tables are snake_case; Prisma models stay PascalCase/camelCase.
+// Module ownership is noted per section (docs/03-architecture.md). A module's service is the only writer of its tables.
+// Append-only tables are protected by database triggers (see migration "immutability"): ledger_entries,
+// budget_allocations, staff_allocations, compensation_records, document_issues (pdf columns set once),
+// audit_logs, ticket_events.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────────── platform/auth (Better Auth core schema + twoFactor) ─────────────────────────────
+
+model User {
+  id               String    @id
+  name             String
+  email            String    @unique
+  emailVerified    Boolean   @default(false) @map("email_verified")
+  image            String?
+  twoFactorEnabled Boolean   @default(false) @map("two_factor_enabled")
+  /// Disabled accounts cannot sign in; sessions are deleted when disabled.
+  disabledAt       DateTime? @map("disabled_at")
+  /// Personal preferences, e.g. { "email": { "ticket.assigned": false } }.
+  preferences      Json      @default("{}")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  sessions        Session[]
+  accounts        Account[]
+  twoFactors      TwoFactor[]
+  employee        Employee?
+  roleAssignments RoleAssignment[]    @relation("RoleAssignmentUser")
+  overrides       PermissionOverride[] @relation("OverrideUser")
+  notifications   Notification[]
+  messages        Message[]
+  channelReads    ChannelRead[]
+  channelMembers  ChannelMember[]
+
+  @@map("users")
+}
+
+model Session {
+  id        String   @id
+  token     String   @unique
+  expiresAt DateTime @map("expires_at")
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String    @map("account_id")
+  providerId            String    @map("provider_id")
+  userId                String    @map("user_id")
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?   @map("access_token")
+  refreshToken          String?   @map("refresh_token")
+  idToken               String?   @map("id_token")
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at")
+  refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at")
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  @@index([userId])
+  @@map("accounts")
+}
+
+model TwoFactor {
+  id                      String    @id
+  secret                  String
+  backupCodes             String    @map("backup_codes")
+  userId                  String    @map("user_id")
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  verified                Boolean   @default(true)
+  failedVerificationCount Int       @default(0) @map("failed_verification_count")
+  lockedUntil             DateTime? @map("locked_until")
+
+  @@index([userId])
+  @@index([secret])
+  @@map("two_factors")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime @map("expires_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@index([identifier])
+  @@map("verifications")
+}
+
+model RateLimit {
+  id          String @id
+  key         String @unique
+  count       Int
+  lastRequest BigInt @map("last_request")
+
+  @@map("rate_limits")
+}
+
+/// Staff invitations (invite-only sign-up). Accepting creates the user and links it to the employee.
+model Invitation {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  email       String
+  employeeId  String    @map("employee_id") @db.Uuid
+  employee    Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  tokenHash   String    @unique @map("token_hash")
+  expiresAt   DateTime  @map("expires_at")
+  acceptedAt  DateTime? @map("accepted_at")
+  revokedAt   DateTime? @map("revoked_at")
+  invitedById String    @map("invited_by_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([email])
+  @@map("invitations")
+}
+
+// ───────────────────────────── org (company settings, departments, designations) ─────────────────────────────
+
+/// Singleton row (id = 1). Qynesis is the implicit company: no tenant/company ids on other tables.
+model CompanySettings {
+  id                 Int      @id @default(1)
+  name               String   @default("Qynesis")
+  legalName          String?  @map("legal_name")
+  tagline            String?
+  email              String?
+  phone              String?
+  website            String?
+  address            String?
+  defaultCurrency    String   @default("BDT") @map("default_currency") @db.Char(3)
+  timezone           String   @default("Asia/Dhaka")
+  logoAssetId        String?  @map("logo_asset_id") @db.Uuid
+  /// Global feature switches, e.g. { "messaging": true }. Per-person access is the permission matrix.
+  features           Json     @default("{}")
+  /// Defaults new quotations start from (payment terms text, notes, validity days).
+  documentDefaults   Json     @default("{}") @map("document_defaults")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@map("company_settings")
+}
+
+model Department {
+  id        String     @id @default(uuid(7)) @db.Uuid
+  name      String     @unique
+  archived  Boolean    @default(false)
+  employees Employee[]
+  createdAt DateTime   @default(now()) @map("created_at")
+
+  @@map("departments")
+}
+
+model Designation {
+  id        String     @id @default(uuid(7)) @db.Uuid
+  name      String     @unique
+  archived  Boolean    @default(false)
+  employees Employee[]
+  createdAt DateTime   @default(now()) @map("created_at")
+
+  @@map("designations")
+}
+
+/// Internal key/value state, e.g. which permission keys the seed has already distributed to default roles.
+model SystemSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("system_settings")
+}
+
+/// Atomic document/record counters. Format tokens: {YYYY}, {N} (padded to `padding`).
+model Sequence {
+  key       String   @id
+  format    String
+  padding   Int      @default(4)
+  nextValue Int      @map("next_value")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("sequences")
+}
+
+// ───────────────────────────── employees ─────────────────────────────
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  INTERN
+
+  @@map("employment_type")
+}
+
+enum PayBasis {
+  SALARY
+  PROJECT
+  MIXED
+
+  @@map("pay_basis")
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  ON_LEAVE
+  EXITED
+
+  @@map("employee_status")
+}
+
+model Employee {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  code             String         @unique
+  fullName         String         @map("full_name")
+  workEmail        String         @unique @map("work_email")
+  phone            String?
+  photoKey         String?        @map("photo_key")
+  designationId    String?        @map("designation_id") @db.Uuid
+  designation      Designation?   @relation(fields: [designationId], references: [id])
+  departmentId     String?        @map("department_id") @db.Uuid
+  department       Department?    @relation(fields: [departmentId], references: [id])
+  employmentType   EmploymentType @default(FULL_TIME) @map("employment_type")
+  payBasis         PayBasis       @default(SALARY) @map("pay_basis")
+  status           EmployeeStatus @default(ACTIVE)
+  joinedOn         DateTime?      @map("joined_on") @db.Date
+  exitedOn         DateTime?      @map("exited_on") @db.Date
+  managerId        String?        @map("manager_id") @db.Uuid
+  manager          Employee?      @relation("Reports", fields: [managerId], references: [id])
+  reports          Employee[]     @relation("Reports")
+  skills           String[]       @default([])
+  // Sensitive (employees.sensitive.view)
+  personalEmail    String?        @map("personal_email")
+  dateOfBirth      DateTime?      @map("date_of_birth") @db.Date
+  nationalId       String?        @map("national_id")
+  address          String?
+  emergencyContact String?        @map("emergency_contact")
+  bankDetails      String?        @map("bank_details")
+  notes            String?
+  userId           String?        @unique @map("user_id")
+  user             User?          @relation(fields: [userId], references: [id])
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+
+  invitations        Invitation[]
+  compensation       CompensationRecord[]
+  projectMembers     ProjectMember[]
+  ticketAssignments  TicketAssignee[]
+  dailyReports       DailyReport[]
+  ownedClients       Client[]            @relation("ClientOwner")
+  signatory          Signatory?
+  staffAllocations   StaffAllocation[]
+  ledgerEntries      LedgerEntry[]
+  ticketRoutes       TicketRoute[]       @relation("TicketRouteAssignee")
+
+  @@index([status])
+  @@map("employees")
+}
+
+/// Append-only salary history. The current salary is the latest row by effectiveFrom.
+model CompensationRecord {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  employeeId    String   @map("employee_id") @db.Uuid
+  employee      Employee @relation(fields: [employeeId], references: [id])
+  effectiveFrom DateTime @map("effective_from") @db.Date
+  monthlyMinor  BigInt   @map("monthly_minor")
+  currency      String   @db.Char(3)
+  reason        String
+  createdById   String   @map("created_by_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([employeeId, effectiveFrom])
+  @@map("compensation_records")
+}
+
+// ───────────────────────────── access (roles, assignments, overrides) ─────────────────────────────
+
+enum RoleScope {
+  GLOBAL
+  PROJECT
+
+  @@map("role_scope")
+}
+
+model Role {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  key         String           @unique
+  name        String
+  description String?
+  scope       RoleScope        @default(GLOBAL)
+  /// Seeded by the system; cannot be deleted.
+  isSystem    Boolean          @default(false) @map("is_system")
+  /// CEO: holds every permission; its permissions cannot be edited.
+  locked      Boolean          @default(false)
+  sortOrder   Int              @default(100) @map("sort_order")
+  permissions RolePermission[]
+  assignments RoleAssignment[]
+  members     ProjectMember[]
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  @@map("roles")
+}
+
+model RolePermission {
+  roleId        String @map("role_id") @db.Uuid
+  role          Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permissionKey String @map("permission_key")
+
+  @@id([roleId, permissionKey])
+  @@map("role_permissions")
+}
+
+/// Company-wide role held by a user. Project responsibilities live in ProjectMember.
+model RoleAssignment {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  userId      String   @map("user_id")
+  user        User     @relation("RoleAssignmentUser", fields: [userId], references: [id], onDelete: Cascade)
+  roleId      String   @map("role_id") @db.Uuid
+  role        Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  assignedById String  @map("assigned_by_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@unique([userId, roleId])
+  @@map("role_assignments")
+}
+
+enum OverrideEffect {
+  GRANT
+  DENY
+
+  @@map("override_effect")
+}
+
+/// Per-person exception to their roles. projectId null = company-wide. DENY always wins (except for the CEO).
+model PermissionOverride {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  userId        String         @map("user_id")
+  user          User           @relation("OverrideUser", fields: [userId], references: [id], onDelete: Cascade)
+  permissionKey String         @map("permission_key")
+  effect        OverrideEffect
+  projectId     String?        @map("project_id") @db.Uuid
+  project       Project?       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  reason        String
+  createdById   String         @map("created_by_id")
+  createdAt     DateTime       @default(now()) @map("created_at")
+
+  @@unique([userId, permissionKey, projectId])
+  @@map("permission_overrides")
+}
+
+// ───────────────────────────── clients (CRM + intake) ─────────────────────────────
+
+enum ClientKind {
+  INDIVIDUAL
+  ORGANIZATION
+
+  @@map("client_kind")
+}
+
+enum ClientStatus {
+  LEAD
+  ACTIVE
+  INACTIVE
+
+  @@map("client_status")
+}
+
+model Client {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  code           String          @unique
+  kind           ClientKind
+  name           String
+  email          String?
+  phone          String?
+  whatsapp       String?
+  address        String?
+  website        String?
+  status         ClientStatus    @default(LEAD)
+  // Internal only (clients.internal.view)
+  source         String?
+  priority       Int             @default(2)
+  internalNotes  String?         @map("internal_notes")
+  risk           String?
+  /// Internal: estimated chance (0–100) the lead becomes a signed project.
+  conversionChance Int?          @map("conversion_chance")
+  /// Internal: expected deal value (minor units, in `expectedCurrency`).
+  expectedValueMinor BigInt?     @map("expected_value_minor")
+  expectedCurrency   String?     @map("expected_currency") @db.Char(3)
+  accountOwnerId String?         @map("account_owner_id") @db.Uuid
+  accountOwner   Employee?       @relation("ClientOwner", fields: [accountOwnerId], references: [id])
+  createdById    String?         @map("created_by_id")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+
+  contacts      ClientContact[]
+  notes         ClientNote[]
+  intakes       Intake[]
+  intakeLinks   IntakeLink[]
+  projects      Project[]
+  documents     Document[]
+  ledgerEntries LedgerEntry[]
+
+  @@index([name])
+  @@map("clients")
+}
+
+/// Internal comment log about a client (clients.internal.view). Never shown on client-facing screens.
+model ClientNote {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  clientId    String   @map("client_id") @db.Uuid
+  client      Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  body        String
+  createdById String   @map("created_by_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([clientId, createdAt])
+  @@map("client_notes")
+}
+
+model ClientContact {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  clientId    String   @map("client_id") @db.Uuid
+  client      Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  name        String
+  designation String?
+  email       String?
+  phone       String?
+  isPrimary   Boolean  @default(false) @map("is_primary")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("client_contacts")
+}
+
+enum IntakeVia {
+  STAFF
+  LINK
+
+  @@map("intake_via")
+}
+
+enum IntakeStatus {
+  NEW
+  REVIEWED
+  CONVERTED
+  DROPPED
+
+  @@map("intake_status")
+}
+
+/// What the client asked for, captured in front of them (client-safe fields) plus internal review fields.
+model Intake {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  clientId         String       @map("client_id") @db.Uuid
+  client           Client       @relation(fields: [clientId], references: [id])
+  via              IntakeVia
+  title            String
+  brief            String
+  features         String?
+  references       String?
+  desiredDeadline  DateTime?    @map("desired_deadline") @db.Date
+  budgetRange      String?      @map("budget_range")
+  contactName      String?      @map("contact_name")
+  // Internal only
+  status           IntakeStatus @default(NEW)
+  internalNotes    String?      @map("internal_notes")
+  internalEstimate String?      @map("internal_estimate")
+  reviewedById     String?      @map("reviewed_by_id")
+  createdById      String?      @map("created_by_id")
+  createdAt        DateTime     @default(now()) @map("created_at")
+  updatedAt        DateTime     @updatedAt @map("updated_at")
+
+  files    StoredFile[]
+  projects Project[]
+  link     IntakeLink?
+
+  @@index([status])
+  @@map("intakes")
+}
+
+model IntakeLink {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tokenHash   String    @unique @map("token_hash")
+  clientId    String?   @map("client_id") @db.Uuid
+  client      Client?   @relation(fields: [clientId], references: [id])
+  note        String?
+  expiresAt   DateTime  @map("expires_at")
+  usedAt      DateTime? @map("used_at")
+  revokedAt   DateTime? @map("revoked_at")
+  intakeId    String?   @unique @map("intake_id") @db.Uuid
+  intake      Intake?   @relation(fields: [intakeId], references: [id])
+  createdById String    @map("created_by_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@map("intake_links")
+}
+
+// ───────────────────────────── projects ─────────────────────────────
+
+enum ProjectStatus {
+  LEAD
+  QUOTED
+  ACTIVE
+  ON_HOLD
+  DELIVERED
+  CLOSED
+  CANCELLED
+
+  @@map("project_status")
+}
+
+model Project {
+  id                 String        @id @default(uuid(7)) @db.Uuid
+  code               String        @unique
+  name               String
+  clientId           String        @map("client_id") @db.Uuid
+  client             Client        @relation(fields: [clientId], references: [id])
+  intakeId           String?       @map("intake_id") @db.Uuid
+  intake             Intake?       @relation(fields: [intakeId], references: [id])
+  summary            String?
+  status             ProjectStatus @default(LEAD)
+  priority           Int           @default(2)
+  startOn            DateTime?     @map("start_on") @db.Date
+  /// Original delivery date promised to the client.
+  clientDeliveryOn   DateTime?     @map("client_delivery_on") @db.Date
+  /// Internal target date (usually earlier than the client date).
+  internalDeliveryOn DateTime?     @map("internal_delivery_on") @db.Date
+  driveUrl           String?       @map("drive_url")
+  repoUrl            String?       @map("repo_url")
+  currency           String        @default("BDT") @db.Char(3)
+  /// Set when a quotation is accepted (finance-gated).
+  contractMinor      BigInt?       @map("contract_minor")
+  createdById        String?       @map("created_by_id")
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+
+  requirements      ProjectRequirement[]
+  milestones        ProjectMilestone[]
+  members           ProjectMember[]
+  tickets           Ticket[]
+  channel           Channel?
+  documents         Document[]
+  ledgerEntries     LedgerEntry[]
+  budgetAllocations BudgetAllocation[]
+  staffAllocations  StaffAllocation[]
+  overrides         PermissionOverride[]
+  reportItems       DailyReportItem[]
+  ticketRoutes      TicketRoute[]
+  files             StoredFile[]
+
+  @@index([status])
+  @@map("projects")
+}
+
+/// A dated checkpoint on a project (often the phases of the accepted quotation's timeline).
+model ProjectMilestone {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  projectId String    @map("project_id") @db.Uuid
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title     String
+  dueOn     DateTime? @map("due_on") @db.Date
+  doneAt    DateTime? @map("done_at")
+  sortOrder Int       @default(0) @map("sort_order")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([projectId])
+  @@map("project_milestones")
+}
+
+model ProjectRequirement {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  projectId  String   @map("project_id") @db.Uuid
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title      String
+  detail     String?
+  acceptance String?
+  sortOrder  Int      @default(0) @map("sort_order")
+  done       Boolean  @default(false)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@map("project_requirements")
+}
+
+/// A person's responsibility on a project. roleId points at a PROJECT-scoped role, whose permissions apply to this project only.
+model ProjectMember {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  projectId   String    @map("project_id") @db.Uuid
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  employeeId  String    @map("employee_id") @db.Uuid
+  employee    Employee  @relation(fields: [employeeId], references: [id])
+  roleId      String    @map("role_id") @db.Uuid
+  role        Role      @relation(fields: [roleId], references: [id])
+  payBasis    PayBasis  @default(SALARY) @map("pay_basis")
+  fromOn      DateTime? @map("from_on") @db.Date
+  toOn        DateTime? @map("to_on") @db.Date
+  removedAt   DateTime? @map("removed_at")
+  createdById String    @map("created_by_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([projectId])
+  @@index([employeeId])
+  @@map("project_members")
+}
+
+// ───────────────────────────── work (tickets, daily reports) ─────────────────────────────
+
+enum TicketKind {
+  ISSUE
+  TASK
+  CHANGE_REQUEST
+  SUPPORT
+
+  @@map("ticket_kind")
+}
+
+enum TicketStatus {
+  OPEN
+  APPROVED
+  IN_PROGRESS
+  IN_REVIEW
+  DONE
+  REJECTED
+
+  @@map("ticket_status")
+}
+
+model Ticket {
+  id            String       @id @default(uuid(7)) @db.Uuid
+  projectId     String       @map("project_id") @db.Uuid
+  project       Project      @relation(fields: [projectId], references: [id])
+  number        Int
+  title         String
+  body          String?
+  kind          TicketKind   @default(TASK)
+  priority      Int          @default(2)
+  status        TicketStatus @default(OPEN)
+  openedById    String       @map("opened_by_id")
+  /// The manager/admin who approved the ticket and is responsible for its delegation.
+  responsibleId String?      @map("responsible_id")
+  dueOn         DateTime?    @map("due_on") @db.Date
+  approvedAt    DateTime?    @map("approved_at")
+  /// First reply or status change by someone other than the opener (support response-time analytics).
+  firstResponseAt DateTime?  @map("first_response_at")
+  /// The routing rule that handled this ticket when it was opened, if any.
+  routeId       String?      @map("route_id") @db.Uuid
+  route         TicketRoute? @relation(fields: [routeId], references: [id], onDelete: SetNull)
+  closedAt      DateTime?    @map("closed_at")
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+
+  assignees   TicketAssignee[]
+  events      TicketEvent[]
+  reportItems DailyReportItem[]
+  files       StoredFile[]
+
+  @@unique([projectId, number])
+  @@index([status])
+  @@map("tickets")
+}
+
+model TicketAssignee {
+  ticketId   String   @map("ticket_id") @db.Uuid
+  ticket     Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  employeeId String   @map("employee_id") @db.Uuid
+  employee   Employee @relation(fields: [employeeId], references: [id])
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@id([ticketId, employeeId])
+  @@map("ticket_assignees")
+}
+
+/// Append-only ticket history (status changes, assignment, comments).
+model TicketEvent {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  ticketId  String   @map("ticket_id") @db.Uuid
+  ticket    Ticket   @relation(fields: [ticketId], references: [id])
+  actorId   String   @map("actor_id")
+  type      String
+  body      String?
+  data      Json?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([ticketId, createdAt])
+  @@map("ticket_events")
+}
+
+/// Who handles new tickets: a dedicated owner (e.g. the support desk) per project and/or ticket kind.
+/// Resolution: project+kind → project+any kind → company+kind → company+any kind → manual approval.
+model TicketRoute {
+  id            String      @id @default(uuid(7)) @db.Uuid
+  /// null = company-wide default.
+  projectId     String?     @map("project_id") @db.Uuid
+  project       Project?    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// null = any kind.
+  kind          TicketKind?
+  /// The person who takes responsibility (approves) for routed tickets.
+  ownerUserId   String      @map("owner_user_id")
+  /// Optional person who gets the work assigned straight away.
+  assigneeId    String?     @map("assignee_id") @db.Uuid
+  assignee      Employee?   @relation("TicketRouteAssignee", fields: [assigneeId], references: [id])
+  /// Skip the approval step: routed tickets start APPROVED with the owner responsible.
+  autoApprove   Boolean     @default(false) @map("auto_approve")
+  active        Boolean     @default(true)
+  note          String?
+  createdById   String      @map("created_by_id")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+  tickets       Ticket[]
+
+  @@index([projectId, kind])
+  @@map("ticket_routes")
+}
+
+model DailyReport {
+  id          String            @id @default(uuid(7)) @db.Uuid
+  employeeId  String            @map("employee_id") @db.Uuid
+  employee    Employee          @relation(fields: [employeeId], references: [id])
+  date        DateTime          @db.Date
+  mood        String?
+  notes       String?
+  submittedAt DateTime          @default(now()) @map("submitted_at")
+  updatedAt   DateTime          @updatedAt @map("updated_at")
+  items       DailyReportItem[]
+
+  @@unique([employeeId, date])
+  @@map("daily_reports")
+}
+
+model DailyReportItem {
+  id        String      @id @default(uuid(7)) @db.Uuid
+  reportId  String      @map("report_id") @db.Uuid
+  report    DailyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  projectId String?     @map("project_id") @db.Uuid
+  project   Project?    @relation(fields: [projectId], references: [id])
+  ticketId  String?     @map("ticket_id") @db.Uuid
+  ticket    Ticket?     @relation(fields: [ticketId], references: [id])
+  summary   String
+  hours     Decimal?    @db.Decimal(5, 2)
+  blockers  String?
+
+  @@map("daily_report_items")
+}
+
+// ───────────────────────────── messaging (pull-based; Socket.IO later) ─────────────────────────────
+
+enum ChannelKind {
+  /// Company-wide: every active staff member.
+  GENERAL
+  /// One per project: its current members (plus people who can open every project).
+  PROJECT
+  /// Created by HR/admins with any combination of people.
+  GROUP
+  @@map("channel_kind")
+}
+
+enum ChannelPostPolicy {
+  EVERYONE
+  /// Announcement style: only channel admins (and messages.channels.manage holders) post.
+  ADMINS
+  @@map("channel_post_policy")
+}
+
+enum ChannelMemberRole {
+  MEMBER
+  ADMIN
+  @@map("channel_member_role")
+}
+
+model Channel {
+  id          String            @id @default(uuid(7)) @db.Uuid
+  kind        ChannelKind
+  name        String
+  description String?
+  projectId   String?           @unique @map("project_id") @db.Uuid
+  project     Project?          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// Formal channels are the official record: messages can't be edited or deleted, transcripts can be exported.
+  formal      Boolean           @default(false)
+  postPolicy  ChannelPostPolicy @default(EVERYONE) @map("post_policy")
+  archivedAt  DateTime?         @map("archived_at")
+  createdById String?           @map("created_by_id")
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @default(now()) @updatedAt @map("updated_at")
+  messages    Message[]
+  reads       ChannelRead[]
+  members     ChannelMember[]
+
+  @@map("channels")
+}
+
+/// Membership of GROUP channels (GENERAL and PROJECT channels derive their audience).
+model ChannelMember {
+  channelId String            @map("channel_id") @db.Uuid
+  channel   Channel           @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  userId    String            @map("user_id")
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      ChannelMemberRole @default(MEMBER)
+  addedById String?           @map("added_by_id")
+  createdAt DateTime          @default(now()) @map("created_at")
+
+  @@id([channelId, userId])
+  @@index([userId])
+  @@map("channel_members")
+}
+
+model Message {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  channelId String    @map("channel_id") @db.Uuid
+  channel   Channel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  authorId  String    @map("author_id")
+  author    User      @relation(fields: [authorId], references: [id])
+  body      String
+  /// Quoted reply.
+  replyToId String?   @map("reply_to_id") @db.Uuid
+  replyTo   Message?  @relation("MessageReply", fields: [replyToId], references: [id])
+  replies   Message[] @relation("MessageReply")
+  createdAt DateTime  @default(now()) @map("created_at")
+  /// Edits/deletes are refused by a trigger in formal channels.
+  editedAt  DateTime? @map("edited_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  @@index([channelId, createdAt])
+  @@map("messages")
+}
+
+model ChannelRead {
+  userId     String   @map("user_id")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channelId  String   @map("channel_id") @db.Uuid
+  channel    Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  lastReadAt DateTime @map("last_read_at")
+
+  @@id([userId, channelId])
+  @@map("channel_reads")
+}
+
+// ───────────────────────────── finance (append-only ledger) ─────────────────────────────
+
+enum LedgerKind {
+  INCOME
+  EXPENSE
+  ADJUSTMENT
+  REVERSAL
+
+  @@map("ledger_kind")
+}
+
+enum LedgerDirection {
+  IN
+  OUT
+
+  @@map("ledger_direction")
+}
+
+model LedgerCategory {
+  id        String           @id @default(uuid(7)) @db.Uuid
+  key       String           @unique
+  name      String
+  direction LedgerDirection?
+  archived  Boolean          @default(false)
+  sortOrder Int              @default(100) @map("sort_order")
+  entries   LedgerEntry[]
+  budgets   BudgetAllocation[]
+
+  @@map("ledger_categories")
+}
+
+/// Immutable. Corrections are REVERSAL (+ a new entry) or ADJUSTMENT rows. hash = sha256(prevHash | canonical row).
+model LedgerEntry {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  entryNo         Int             @unique @default(autoincrement()) @map("entry_no")
+  kind            LedgerKind
+  direction       LedgerDirection
+  amountMinor     BigInt          @map("amount_minor")
+  currency        String          @db.Char(3)
+  categoryId      String          @map("category_id") @db.Uuid
+  category        LedgerCategory  @relation(fields: [categoryId], references: [id])
+  occurredOn      DateTime        @map("occurred_on") @db.Date
+  projectId       String?         @map("project_id") @db.Uuid
+  project         Project?        @relation(fields: [projectId], references: [id])
+  clientId        String?         @map("client_id") @db.Uuid
+  client          Client?         @relation(fields: [clientId], references: [id])
+  employeeId      String?         @map("employee_id") @db.Uuid
+  employee        Employee?       @relation(fields: [employeeId], references: [id])
+  documentId      String?         @map("document_id") @db.Uuid
+  document        Document?       @relation(fields: [documentId], references: [id])
+  method          String?
+  reference       String?
+  description     String
+  reason          String?
+  reversesEntryId String?         @unique @map("reverses_entry_id") @db.Uuid
+  reverses        LedgerEntry?    @relation("Reversal", fields: [reversesEntryId], references: [id])
+  reversedBy      LedgerEntry?    @relation("Reversal")
+  correctsEntryId String?         @map("corrects_entry_id") @db.Uuid
+  corrects        LedgerEntry?    @relation("Correction", fields: [correctsEntryId], references: [id])
+  corrections     LedgerEntry[]   @relation("Correction")
+  prevHash        String          @map("prev_hash")
+  hash            String          @unique
+  createdById     String          @map("created_by_id")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  files           StoredFile[]
+
+  @@index([projectId])
+  @@index([occurredOn])
+  @@index([documentId])
+  @@map("ledger_entries")
+}
+
+/// Append-only. Current project budget = sum of rows (negative rows reduce it).
+model BudgetAllocation {
+  id          String          @id @default(uuid(7)) @db.Uuid
+  projectId   String          @map("project_id") @db.Uuid
+  project     Project         @relation(fields: [projectId], references: [id])
+  categoryId  String?         @map("category_id") @db.Uuid
+  category    LedgerCategory? @relation(fields: [categoryId], references: [id])
+  amountMinor BigInt          @map("amount_minor")
+  currency    String          @db.Char(3)
+  reason      String
+  createdById String          @map("created_by_id")
+  createdAt   DateTime        @default(now()) @map("created_at")
+
+  @@index([projectId])
+  @@map("budget_allocations")
+}
+
+/// Append-only. Agreed amount for a project-basis person on a project; dues = allocated − paid (EXPENSE entries).
+model StaffAllocation {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  projectId   String   @map("project_id") @db.Uuid
+  project     Project  @relation(fields: [projectId], references: [id])
+  employeeId  String   @map("employee_id") @db.Uuid
+  employee    Employee @relation(fields: [employeeId], references: [id])
+  amountMinor BigInt   @map("amount_minor")
+  currency    String   @db.Char(3)
+  reason      String
+  createdById String   @map("created_by_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([projectId])
+  @@map("staff_allocations")
+}
+
+// ───────────────────────────── documents (studio, issue, share) ─────────────────────────────
+
+enum DocumentKind {
+  QUOTATION
+  INVOICE
+  RECEIPT
+
+  @@map("document_kind")
+}
+
+enum DocumentStatus {
+  DRAFT
+  ISSUED
+  ACCEPTED
+  VOID
+
+  @@map("document_status")
+}
+
+model DocTemplate {
+  id        String       @id @default(uuid(7)) @db.Uuid
+  kind      DocumentKind
+  name      String
+  model     Json
+  isDefault Boolean      @default(false) @map("is_default")
+  archived  Boolean      @default(false)
+  createdById String?    @map("created_by_id")
+  createdAt DateTime     @default(now()) @map("created_at")
+  updatedAt DateTime     @updatedAt @map("updated_at")
+  documents Document[]
+
+  @@map("doc_templates")
+}
+
+model Document {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  kind             DocumentKind
+  title            String
+  number           String?        @unique
+  revision         Int            @default(0)
+  status           DocumentStatus @default(DRAFT)
+  projectId        String?        @map("project_id") @db.Uuid
+  project          Project?       @relation(fields: [projectId], references: [id])
+  clientId         String?        @map("client_id") @db.Uuid
+  client           Client?        @relation(fields: [clientId], references: [id])
+  templateId       String?        @map("template_id") @db.Uuid
+  template         DocTemplate?   @relation(fields: [templateId], references: [id])
+  sourceDocumentId String?        @map("source_document_id") @db.Uuid
+  sourceDocument   Document?      @relation("DocumentSource", fields: [sourceDocumentId], references: [id])
+  derived          Document[]     @relation("DocumentSource")
+  currency         String         @default("BDT") @db.Char(3)
+  totalMinor       BigInt         @default(0) @map("total_minor")
+  model            Json
+  modelVersion     Int            @default(1) @map("model_version")
+  /// Internal only (never rendered or shown to clients): { costs: { [pricingItemId]: minor }, notes }.
+  internal         Json           @default("{}")
+  issuedAt         DateTime?      @map("issued_at")
+  acceptedAt       DateTime?      @map("accepted_at")
+  voidedAt         DateTime?      @map("voided_at")
+  voidReason       String?        @map("void_reason")
+  createdById      String         @map("created_by_id")
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+
+  issues        DocumentIssue[]
+  ledgerEntries LedgerEntry[]
+
+  @@index([kind, status])
+  @@index([projectId])
+  @@index([clientId])
+  @@map("documents")
+}
+
+/// Frozen snapshot of an issued revision. Immutable; pdf/docx columns may be filled once.
+model DocumentIssue {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  documentId  String       @map("document_id") @db.Uuid
+  document    Document     @relation(fields: [documentId], references: [id])
+  number      String
+  revision    Int
+  model       Json
+  totalMinor  BigInt       @map("total_minor")
+  currency    String       @db.Char(3)
+  pdfKey      String?      @map("pdf_key")
+  pdfSha256   String?      @map("pdf_sha256")
+  docxKey     String?      @map("docx_key")
+  issuedById  String       @map("issued_by_id")
+  issuedAt    DateTime     @default(now()) @map("issued_at")
+  shareLinks  ShareLink[]
+
+  @@unique([documentId, revision])
+  @@map("document_issues")
+}
+
+enum AssetKind {
+  LOGO
+  SIGNATURE
+  STAMP
+  IMAGE
+
+  @@map("asset_kind")
+}
+
+model BrandAsset {
+  id          String     @id @default(uuid(7)) @db.Uuid
+  kind        AssetKind
+  name        String
+  key         String     @unique
+  mime        String
+  width       Int?
+  height      Int?
+  archived    Boolean    @default(false)
+  createdById String     @map("created_by_id")
+  createdAt   DateTime   @default(now()) @map("created_at")
+  signatories Signatory[]
+
+  @@map("brand_assets")
+}
+
+/// A staff member who can sign company documents, with their stored signature image.
+model Signatory {
+  id               String      @id @default(uuid(7)) @db.Uuid
+  employeeId       String      @unique @map("employee_id") @db.Uuid
+  employee         Employee    @relation(fields: [employeeId], references: [id])
+  displayName      String      @map("display_name")
+  title            String
+  signatureAssetId String?     @map("signature_asset_id") @db.Uuid
+  signatureAsset   BrandAsset? @relation(fields: [signatureAssetId], references: [id])
+  active           Boolean     @default(true)
+  createdAt        DateTime    @default(now()) @map("created_at")
+  updatedAt        DateTime    @updatedAt @map("updated_at")
+
+  @@map("signatories")
+}
+
+model ShareLink {
+  id           String        @id @default(uuid(7)) @db.Uuid
+  issueId      String        @map("issue_id") @db.Uuid
+  issue        DocumentIssue @relation(fields: [issueId], references: [id])
+  tokenHash    String        @unique @map("token_hash")
+  expiresAt    DateTime?     @map("expires_at")
+  revokedAt    DateTime?     @map("revoked_at")
+  viewCount    Int           @default(0) @map("view_count")
+  lastViewedAt DateTime?     @map("last_viewed_at")
+  createdById  String        @map("created_by_id")
+  createdAt    DateTime      @default(now()) @map("created_at")
+
+  @@map("share_links")
+}
+
+// ───────────────────────────── platform (files, audit, outbox, notifications) ─────────────────────────────
+
+model StoredFile {
+  id            String       @id @default(uuid(7)) @db.Uuid
+  key           String       @unique
+  name          String
+  mime          String
+  size          Int
+  purpose       String
+  intakeId      String?      @map("intake_id") @db.Uuid
+  intake        Intake?      @relation(fields: [intakeId], references: [id])
+  ledgerEntryId String?      @map("ledger_entry_id") @db.Uuid
+  ledgerEntry   LedgerEntry? @relation(fields: [ledgerEntryId], references: [id])
+  ticketId      String?      @map("ticket_id") @db.Uuid
+  ticket        Ticket?      @relation(fields: [ticketId], references: [id])
+  projectId     String?      @map("project_id") @db.Uuid
+  project       Project?     @relation(fields: [projectId], references: [id])
+  uploadedById  String?      @map("uploaded_by_id")
+  createdAt     DateTime     @default(now()) @map("created_at")
+
+  @@map("stored_files")
+}
+
+/// Append-only audit trail of every privileged or business mutation.
+model AuditLog {
+  id        BigInt   @id @default(autoincrement())
+  actorId   String?  @map("actor_id")
+  action    String
+  entity    String
+  entityId  String?  @map("entity_id")
+  summary   String?
+  data      Json?
+  ip        String?
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([entity, entityId])
+  @@index([actorId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+/// Transactional outbox: written in the same transaction as the change, dispatched after the response (after()) and by cron.
+model OutboxEvent {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  type        String
+  payload     Json
+  attempts    Int       @default(0)
+  lastError   String?   @map("last_error")
+  processedAt DateTime? @map("processed_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([processedAt, createdAt])
+  @@map("outbox_events")
+}
+
+model Notification {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  title     String
+  body      String?
+  url       String?
+  /// Outbox event id (or another key) so a retried handler never notifies twice.
+  dedupeKey String?   @map("dedupe_key")
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, readAt])
+  @@map("notifications")
+}
