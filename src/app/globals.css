@@ -1,0 +1,186 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Qynesis BOS design tokens (docs/07-design-system.md).
+ * Light = Twitter white. Dark = Twitter "Lights out" (true black). Accent = #1D9BF0.
+ * Apple patterns: system type, grouped inset lists, translucent bars, sheets, segmented controls.
+ */
+:root {
+  --bg: #ffffff;
+  --bg-grouped: #f7f9f9;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --hover: #f7f9f9;
+  --press: #eff3f4;
+  --separator: #eff3f4;
+  --border: #cfd9de;
+  --text: #0f1419;
+  --text-secondary: #536471;
+  --text-tertiary: #8b98a5;
+  --accent: #1d9bf0;
+  --accent-hover: #1a8cd8;
+  --accent-soft: rgba(29, 155, 240, 0.1);
+  --on-accent: #ffffff;
+  --success: #00ba7c;
+  --success-soft: rgba(0, 186, 124, 0.12);
+  --danger: #f4212e;
+  --danger-soft: rgba(244, 33, 46, 0.1);
+  --warning: #ffad1f;
+  --warning-soft: rgba(255, 173, 31, 0.14);
+  --purple: #7856ff;
+  --purple-soft: rgba(120, 86, 255, 0.12);
+  --bar: rgba(255, 255, 255, 0.78);
+  --overlay: rgba(15, 20, 25, 0.36);
+  --shadow-float: 0 8px 28px rgba(15, 20, 25, 0.12), 0 1px 3px rgba(15, 20, 25, 0.08);
+  --canvas: #e9eef1;
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #000000;
+  --bg-grouped: #000000;
+  --surface: #16181c;
+  --surface-raised: #16181c;
+  --hover: #080808;
+  --press: #202327;
+  --separator: #2f3336;
+  --border: #333639;
+  --text: #e7e9ea;
+  --text-secondary: #71767b;
+  --text-tertiary: #536471;
+  --accent: #1d9bf0;
+  --accent-hover: #1a8cd8;
+  --accent-soft: rgba(29, 155, 240, 0.16);
+  --success-soft: rgba(0, 186, 124, 0.16);
+  --danger-soft: rgba(244, 33, 46, 0.16);
+  --warning-soft: rgba(255, 173, 31, 0.16);
+  --purple-soft: rgba(120, 86, 255, 0.18);
+  --bar: rgba(0, 0, 0, 0.72);
+  --overlay: rgba(91, 112, 131, 0.4);
+  --shadow-float: 0 0 0 1px #2f3336, 0 8px 28px rgba(255, 255, 255, 0.04);
+  --canvas: #0b0c0e;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-grouped: var(--bg-grouped);
+  --color-surface: var(--surface);
+  --color-raised: var(--surface-raised);
+  --color-hover: var(--hover);
+  --color-press: var(--press);
+  --color-separator: var(--separator);
+  --color-line: var(--border);
+  --color-fg: var(--text);
+  --color-fg-2: var(--text-secondary);
+  --color-fg-3: var(--text-tertiary);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-purple: var(--purple);
+  --color-purple-soft: var(--purple-soft);
+  --color-bar: var(--bar);
+  --color-canvas: var(--canvas);
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI Variable Text", "Segoe UI",
+    system-ui, "Helvetica Neue", Arial, "Noto Sans Bengali", sans-serif;
+
+  /* HIG-like type scale (web-sized) */
+  --text-large-title: 2.125rem;
+  --text-large-title--line-height: 2.5625rem;
+  --text-large-title--letter-spacing: -0.022em;
+  --text-title: 1.375rem;
+  --text-title--line-height: 1.75rem;
+  --text-title--letter-spacing: -0.016em;
+  --text-headline: 1.0625rem;
+  --text-headline--line-height: 1.375rem;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.25rem;
+  --text-subhead: 0.8125rem;
+  --text-subhead--line-height: 1.125rem;
+  --text-footnote: 0.75rem;
+  --text-footnote--line-height: 1rem;
+
+  --radius-group: 12px;
+  --radius-control: 8px;
+  --shadow-float: var(--shadow-float);
+  --ease-out-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    @apply bg-bg text-fg font-sans text-body;
+    font-feature-settings: "kern";
+  }
+  ::selection {
+    background: var(--accent-soft);
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  input,
+  textarea,
+  select,
+  button {
+    font: inherit;
+  }
+  /* Numbers line up in tables and totals. */
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  /* Translucent bar (sidebar, toolbar), Apple-style material */
+  .material {
+    background: var(--bar);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+  }
+  /* Hairline separators inset from the leading edge, as in iOS grouped lists */
+  .inset-rows > * + * {
+    box-shadow: inset 0 1px 0 0 var(--separator);
+  }
+  .inset-rows.inset-lead > * + * {
+    box-shadow: none;
+    background-image: linear-gradient(var(--separator), var(--separator));
+    background-size: calc(100% - var(--inset, 16px)) 1px;
+    background-position: right top;
+    background-repeat: no-repeat;
+  }
+  /* Native select with an up/down chevron (system look). */
+  .select-chevron {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23536471' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+  }
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+}
