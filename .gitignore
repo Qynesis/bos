@@ -1,0 +1,17 @@
+node_modules/
+.next/
+out/
+build/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+next-env.d.ts
+src/generated/
+# .env is committed on purpose: the VPS Docker deployment reads it (see compose.yaml).
+.env.*
+!.env.example
+.vercel
+*.log
+.DS_Store
+.playwright-mcp/
