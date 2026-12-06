@@ -1,0 +1,14 @@
+# Optional: also attach the app to a reverse proxy's existing Docker network, so the proxy
+# reaches it at http://bos:3200 without a published host port.
+#   docker compose -f compose.yaml -f deploy/docker/compose.proxy.yaml up -d
+services:
+  app:
+    networks:
+      bos: {}
+      proxy:
+        aliases: [bos]
+
+networks:
+  proxy:
+    external: true
+    name: ${BOS_PROXY_NETWORK:?set BOS_PROXY_NETWORK in .env}

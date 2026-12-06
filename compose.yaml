@@ -1,0 +1,117 @@
+# Qynesis BOS on a VPS with Docker, next to the other containerised Qynesis projects.
+#
+#   docker compose build
+#   docker compose up -d            # migrate runs first (migrations, bucket, seed), then the app
+#   docker compose logs -f app
+#
+# Settings come from .env (same file as local development). The values below override only what
+# differs inside Docker: database and storage hosts, and the public URL (BOS_PUBLIC_URL).
+# The app listens on 127.0.0.1:${BOS_PORT} for the host's reverse proxy (Caddy/nginx/Traefik)
+# that terminates HTTPS for bos.qynesis.com. Postgres and RustFS publish nothing.
+# To join a reverse-proxy container's Docker network instead, add
+#   -f deploy/docker/compose.proxy.yaml   (and set BOS_PROXY_NETWORK in .env).
+name: qynesis-bos
+
+x-logging: &logging
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-app-env: &app-env
+  env_file: [.env]
+  environment:
+    NODE_ENV: production
+    TZ: Asia/Dhaka
+    DATABASE_URL: postgresql://bos:${BOS_DB_PASSWORD:?set BOS_DB_PASSWORD in .env}@postgres:5432/bos
+    APP_URL: ${BOS_PUBLIC_URL:-https://bos.qynesis.com}
+    BETTER_AUTH_URL: ${BOS_PUBLIC_URL:-https://bos.qynesis.com}
+    S3_ENDPOINT: http://rustfs:9000
+    S3_REGION: us-east-1
+    S3_FORCE_PATH_STYLE: "true"
+    S3_ACCESS_KEY_ID: bos
+    S3_SECRET_ACCESS_KEY: ${BOS_S3_SECRET:?set BOS_S3_SECRET in .env}
+    S3_BUCKET: bos
+
+services:
+  app:
+    <<: [*app-env, *logging]
+    image: ${BOS_IMAGE:-qynesis-bos:local}
+    build:
+      context: .
+      target: runner
+      args:
+        VERSION: ${BOS_VERSION:-dev}
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+      rustfs: { condition: service_healthy }
+    ports:
+      - "127.0.0.1:${BOS_PORT:-3200}:3200"
+    read_only: true
+    tmpfs: ["/tmp:size=64m", "/app/.next/cache:size=256m,uid=1000,gid=1000"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${BOS_APP_MEMORY:-1g}
+    pids_limit: 256
+    networks: [bos]
+
+  migrate:
+    <<: [*app-env, *logging]
+    image: ${BOS_TOOLS_IMAGE:-qynesis-bos-tools:local}
+    build:
+      context: .
+      target: tools
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+      rustfs: { condition: service_healthy }
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [bos]
+
+  postgres:
+    <<: *logging
+    image: postgres:18-trixie
+    restart: unless-stopped
+    shm_size: 256mb
+    environment:
+      POSTGRES_USER: bos
+      POSTGRES_PASSWORD: ${BOS_DB_PASSWORD:?set BOS_DB_PASSWORD in .env}
+      POSTGRES_DB: bos
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C.UTF-8
+      TZ: Asia/Dhaka
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bos -d bos"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: ${BOS_DB_MEMORY:-1g}
+    networks: [bos]
+
+  rustfs:
+    <<: *logging
+    image: rustfs/rustfs:1.0.3
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: bos
+      RUSTFS_SECRET_KEY: ${BOS_S3_SECRET:?set BOS_S3_SECRET in .env}
+    volumes:
+      - s3data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://127.0.0.1:9000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: ${BOS_S3_MEMORY:-512m}
+    networks: [bos]
+
+volumes:
+  pgdata: {}
+  s3data: {}
+
+networks:
+  bos:
+    name: ${BOS_NETWORK:-qynesis-bos}
