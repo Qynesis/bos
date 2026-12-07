@@ -167,13 +167,9 @@ export function navFor(actor: Actor): NavSection[] {
       label: "Access",
       icon: "access",
       href: "/manage/access",
-      soon: true,
-      children: leaves(
-        can("access.roles.manage") && { label: "Roles", href: "/manage/access", soon: true },
-        can("access.assign") && { label: "Per-person access", href: "/manage/access/people", soon: true },
-      ),
+      children: leaves({ label: "Roles", href: "/manage/access" }, can("access.assign") && { label: "Per person", href: "/manage/access/people" }),
     },
-    can("audit.view") && { key: "audit", label: "Audit trail", icon: "audit", href: "/manage/audit", soon: true },
+    can("audit.view") && { key: "audit", label: "Audit trail", icon: "audit", href: "/manage/audit" },
   );
 
   // Pinned under the list, next to the profile menu, so it never scrolls away.

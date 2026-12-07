@@ -61,3 +61,82 @@ export async function accessBreakdown(userId: string) {
 export async function globalRoles() {
   return db.role.findMany({ where: { scope: "GLOBAL" }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { id: true, key: true, name: true, description: true } });
 }
+
+export async function listRoles() {
+  const roles = await db.role.findMany({
+    orderBy: [{ scope: "asc" }, { sortOrder: "asc" }, { name: "asc" }],
+    include: {
+      _count: { select: { permissions: true, assignments: { where: { user: { disabledAt: null } } }, members: { where: { removedAt: null } } } },
+      assignments: { where: { user: { disabledAt: null } }, take: 6, select: { user: { select: { name: true } } } },
+    },
+  });
+  return roles.map((r) => ({
+    id: r.id,
+    key: r.key,
+    name: r.name,
+    description: r.description,
+    scope: r.scope,
+    isSystem: r.isSystem,
+    locked: r.locked,
+    permissions: r.locked ? ALL_PERMISSIONS.length : r._count.permissions,
+    people: r.scope === "GLOBAL" ? r._count.assignments : r._count.members,
+    names: r.assignments.map((a) => a.user.name),
+  }));
+}
+
+export async function getRole(id: string) {
+  const r = await db.role.findUnique({
+    where: { id },
+    include: {
+      permissions: true,
+      assignments: { orderBy: { createdAt: "asc" }, select: { createdAt: true, user: { select: { id: true, name: true, disabledAt: true, employee: { select: { id: true } } } } } },
+      members: { where: { removedAt: null }, orderBy: { createdAt: "desc" }, select: { employee: { select: { id: true, fullName: true } }, project: { select: { id: true, code: true, name: true } } } },
+    },
+  });
+  if (!r) return null;
+  return {
+    id: r.id,
+    key: r.key,
+    name: r.name,
+    description: r.description,
+    scope: r.scope,
+    isSystem: r.isSystem,
+    locked: r.locked,
+    permissions: r.locked ? [...ALL_PERMISSIONS] : r.permissions.map((p) => p.permissionKey),
+    holders: r.assignments.map((a) => ({ userId: a.user.id, name: a.user.name, employeeId: a.user.employee?.id ?? null, disabled: Boolean(a.user.disabledAt), since: a.createdAt })),
+    members: r.members.map((m) => ({ employeeId: m.employee.id, name: m.employee.fullName, project: m.project })),
+  };
+}
+
+/** Everyone with an account: roles, exceptions, sign-in state. */
+export async function accessPeople() {
+  const users = await db.user.findMany({
+    orderBy: [{ disabledAt: { sort: "asc", nulls: "first" } }, { name: "asc" }],
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      disabledAt: true,
+      twoFactorEnabled: true,
+      employee: { select: { id: true, code: true, designation: { select: { name: true } } } },
+      roleAssignments: { select: { role: { select: { name: true, key: true } } } },
+      overrides: { select: { effect: true } },
+      sessions: { orderBy: { updatedAt: "desc" }, take: 1, select: { updatedAt: true } },
+    },
+  });
+  return users.map((u) => ({
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    disabled: Boolean(u.disabledAt),
+    twoFactor: u.twoFactorEnabled,
+    employeeId: u.employee?.id ?? null,
+    code: u.employee?.code ?? null,
+    designation: u.employee?.designation?.name ?? null,
+    roles: u.roleAssignments.map((r) => r.role.name),
+    isCeo: u.roleAssignments.some((r) => r.role.key === CEO_ROLE_KEY),
+    grants: u.overrides.filter((o) => o.effect === "GRANT").length,
+    denies: u.overrides.filter((o) => o.effect === "DENY").length,
+    lastSeen: u.sessions[0]?.updatedAt ?? null,
+  }));
+}

@@ -4,14 +4,8 @@ import { db } from "@/platform/db";
 import { audit } from "@/platform/audit";
 import { todayISO } from "@/platform/lib/dates";
 import { toMajor } from "@/platform/money";
+import { csvCell as cell } from "@/platform/lib/csv";
 import { exportEntries, type LedgerFilter } from "@/modules/finance/queries";
-
-function cell(v: unknown): string {
-  const s = v === null || v === undefined ? "" : String(v);
-  // Quote everything; neutralise spreadsheet formulas in text cells.
-  const safe = /^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s) ? `'${s}` : s;
-  return `"${safe.replace(/"/g, '""')}"`;
-}
 
 /** The filtered ledger as CSV (UTF-8 with BOM so Excel shows Bangla correctly). */
 export async function GET(req: NextRequest) {
