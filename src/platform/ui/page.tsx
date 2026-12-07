@@ -51,10 +51,10 @@ export function Page({
           {back && (
             <Link
               href={back.href}
-              className="-ml-2 flex items-center rounded-full py-1.5 pl-1 pr-2.5 text-body text-accent hover:bg-accent-soft"
+              className="-ml-2 flex shrink-0 items-center rounded-full py-1.5 pl-1 pr-2.5 text-body text-accent hover:bg-accent-soft"
             >
               <ChevronLeft className="size-5" aria-hidden />
-              <span className="truncate max-w-[12rem]">{back.label}</span>
+              <span className="max-w-[7rem] truncate sm:max-w-[12rem]">{back.label}</span>
             </Link>
           )}
           <span
@@ -67,7 +67,8 @@ export function Page({
             {title}
           </span>
         </div>
-        {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+        {/* On narrow screens the actions scroll sideways rather than covering the back link. */}
+        {actions && <div className={cn("-mr-4 flex min-w-0 shrink items-center gap-2 overflow-x-auto pr-4 scrollbar-none md:mr-0 md:max-w-none md:shrink-0 md:overflow-visible md:pr-0", back && "max-w-[65%]")}>{actions}</div>}
       </header>
       <div className={cn("w-full px-4 pb-24 md:px-8 2xl:px-12", max, className)}>
         <div className="pb-6 pt-2">

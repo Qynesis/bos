@@ -1,13 +1,14 @@
 "use client";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTheme } from "next-themes";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Bell,
   BookUser,
   Briefcase,
+  ChevronRight,
   ClipboardList,
   FileText,
   FolderKanban,
@@ -18,6 +19,8 @@ import {
   Monitor,
   Moon,
   NotebookPen,
+  ReceiptText,
+  Search,
   ScrollText,
   Settings,
   ShieldCheck,
@@ -31,16 +34,18 @@ import { authClient } from "@/platform/auth/client";
 import { Avatar } from "../avatar";
 import { cn } from "../cn";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../controls";
-import type { NavSection } from "./nav";
+import { activeNav, PINNED, type BadgeKey, type NavModule, type NavSection } from "./nav";
 
 const icons: Record<string, React.ComponentType<{ className?: string }>> = {
   home: Home,
   clients: BookUser,
+  quotations: FileText,
+  invoices: ReceiptText,
   projects: FolderKanban,
   tickets: ClipboardList,
   reports: NotebookPen,
   messages: MessageCircle,
-  documents: FileText,
+  notifications: Bell,
   finance: Wallet,
   people: Users,
   access: ShieldCheck,
@@ -62,45 +67,271 @@ function useCounts() {
   });
 }
 
-function NavList({ sections, onNavigate }: { sections: NavSection[]; onNavigate?: () => void }) {
-  const pathname = usePathname();
-  const { data: counts } = useCounts();
+function Badge({ n, muted }: { n: number; muted?: boolean }) {
+  if (n <= 0) return null;
   return (
-    <nav className="flex flex-col gap-5">
-      {sections.map((s, i) => (
-        <div key={i}>
-          {s.label && <p className="px-3 pb-1 text-footnote font-medium text-fg-3">{s.label}</p>}
-          <ul className="flex flex-col gap-0.5">
-            {s.items.map((item) => {
-              const Icon = icons[item.icon] ?? Briefcase;
-              const active = item.href === "/manage" ? pathname === "/manage" : pathname.startsWith(item.href);
-              const badge = item.badgeKey ? (counts?.[item.badgeKey] ?? 0) : 0;
-              return (
-                <li key={item.href}>
+    <span className={cn("num min-w-5 rounded-full px-1.5 text-center text-footnote font-bold leading-5", muted ? "bg-press text-fg-2" : "bg-accent text-white")}>
+      {n > 99 ? "99+" : n}
+    </span>
+  );
+}
+
+function Soon() {
+  return <span className="rounded-full bg-press px-1.5 text-[11px] font-medium leading-[18px] text-fg-3">Soon</span>;
+}
+
+function NavList({ sections, onNavigate, autoFocusFilter }: { sections: NavSection[]; onNavigate?: () => void; autoFocusFilter?: boolean }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const search = useSearchParams();
+  const { data: counts } = useCounts();
+  const [query, setQuery] = useState("");
+  const filterRef = useRef<HTMLInputElement>(null);
+  const active = activeNav(sections, pathname, new URLSearchParams(search.toString()));
+  // One module open at a time (keeps the list short). Follows the current page until the person picks another.
+  const [openKey, setOpenKey] = useState<string | null>(active.module);
+  const [followed, setFollowed] = useState(active.module);
+  if (followed !== active.module) {
+    setFollowed(active.module);
+    setOpenKey(active.module);
+  }
+  const list = sections.filter((x) => x.key !== PINNED);
+  const count = (k?: BadgeKey) => (k ? (counts?.[k] ?? 0) : 0);
+
+  // Ctrl/⌘ K jumps to the filter.
+  useEffect(() => {
+    if (autoFocusFilter === false) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        filterRef.current?.focus();
+        filterRef.current?.select();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [autoFocusFilter]);
+
+  const q = query.trim().toLowerCase();
+  const results = q
+    ? sections.flatMap((s) =>
+        s.items.flatMap((m) => {
+          const own = m.label.toLowerCase().includes(q) ? [{ key: m.key, label: m.label, trail: s.label ?? "", href: m.href, soon: m.soon, fullLoad: false, icon: m.icon }] : [];
+          const kids = (m.children ?? [])
+            .filter((l) => l.label.toLowerCase().includes(q) || (m.label.toLowerCase().includes(q) && !own.length))
+            .map((l) => ({ key: `${m.key}:${l.href}`, label: l.label, trail: m.label, href: l.href, soon: l.soon || m.soon, fullLoad: l.fullLoad, icon: m.icon }));
+          return [...own, ...kids];
+        }),
+      )
+    : [];
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="relative px-1">
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-fg-3" aria-hidden />
+        <input
+          ref={filterRef}
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setQuery("");
+            if (e.key === "Enter") {
+              const first = results.find((r) => !r.soon);
+              if (first) {
+                setQuery("");
+                onNavigate?.();
+                if (first.fullLoad) window.location.assign(first.href);
+                else router.push(first.href);
+              }
+            }
+          }}
+          placeholder="Jump to"
+          aria-label="Jump to a page"
+          className="h-9 w-full rounded-full bg-press pl-8 pr-12 text-subhead text-fg outline-none placeholder:text-fg-3 focus:bg-surface focus:ring-2 focus:ring-accent [&::-webkit-search-cancel-button]:hidden"
+        />
+        <kbd className="pointer-events-none absolute right-3.5 top-1/2 hidden -translate-y-1/2 rounded border border-line px-1 text-[11px] text-fg-3 md:block">Ctrl K</kbd>
+      </div>
+
+      {q ? (
+        <ul className="flex flex-col gap-0.5" aria-label="Matching pages">
+          {results.length === 0 && <li className="px-3 py-2 text-subhead text-fg-3">Nothing called “{query.trim()}”.</li>}
+          {results.map((r) => {
+            const Icon = icons[r.icon] ?? Briefcase;
+            const body = (
+              <>
+                <Icon className="size-[18px] shrink-0 stroke-[1.8] text-fg-2" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{r.label}</span>
+                  {r.trail && <span className="block truncate text-footnote text-fg-3">{r.trail}</span>}
+                </span>
+                {r.soon && <Soon />}
+              </>
+            );
+            const cls = "flex items-center gap-3 rounded-[12px] px-3 py-1.5 text-[15px]";
+            return (
+              <li key={r.key}>
+                {r.soon ? (
+                  <span className={cn(cls, "text-fg-3")} aria-disabled>
+                    {body}
+                  </span>
+                ) : r.fullLoad ? (
+                  <a href={r.href} className={cn(cls, "text-fg hover:bg-press")}>
+                    {body}
+                  </a>
+                ) : (
                   <Link
-                    href={item.href}
-                    onClick={onNavigate}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(
-                      "group flex h-10 items-center gap-3 rounded-full px-3 text-[15px] transition-colors",
-                      active ? "font-bold text-fg" : "text-fg hover:bg-press",
-                    )}
+                    href={r.href}
+                    onClick={() => {
+                      setQuery("");
+                      onNavigate?.();
+                    }}
+                    className={cn(cls, "text-fg hover:bg-press")}
                   >
-                    <Icon className={cn("size-[22px] shrink-0", active ? "stroke-[2.4]" : "stroke-[1.8]")} />
-                    <span className="flex-1 truncate">{item.label}</span>
-                    {badge > 0 && (
-                      <span className="num min-w-5 rounded-full bg-accent px-1.5 text-center text-footnote font-bold leading-5 text-white">
-                        {badge > 99 ? "99+" : badge}
-                      </span>
-                    )}
+                    {body}
                   </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
-    </nav>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <nav aria-label="Main" className="flex flex-col gap-3 pb-6">
+          {list.map((s) => (
+            <div key={s.key}>
+              {s.label && <p className="px-3 pb-1 text-footnote font-medium text-fg-3">{s.label}</p>}
+              <ul className="flex flex-col gap-0.5">
+                {s.items.map((m) => {
+                  const Icon = icons[m.icon] ?? Briefcase;
+                  const isActive = active.module === m.key;
+                  // Planned modules don't expand: their views are listed in Jump to.
+                  const kids = m.soon ? [] : (m.children ?? []);
+                  const open = kids.length > 0 && openKey === m.key;
+                  const row = cn(
+                    "group flex h-9 min-w-0 flex-1 items-center gap-3 rounded-full pl-3 text-[15px] transition-colors",
+                    kids.length ? "pr-1" : "pr-3",
+                    m.soon ? "text-fg-3" : isActive ? "font-bold text-fg" : "text-fg hover:bg-press",
+                  );
+                  const label = (
+                    <>
+                      <Icon className={cn("size-[22px] shrink-0", isActive ? "stroke-[2.4]" : "stroke-[1.8]")} />
+                      <span className="flex-1 truncate">{m.label}</span>
+                      {m.soon ? <Soon /> : !open && <Badge n={count(m.badgeKey)} />}
+                    </>
+                  );
+                  const toggleId = `nav-${m.key}`;
+                  return (
+                    <li key={m.key}>
+                      <div className="flex items-center">
+                        {m.soon ? (
+                          <span className={row} aria-disabled title="Coming soon">
+                            {label}
+                          </span>
+                        ) : (
+                          <Link
+                            href={m.href}
+                            onClick={() => {
+                              if (kids.length) setOpenKey(m.key);
+                              onNavigate?.();
+                            }}
+                            aria-current={isActive && !active.leaf ? "page" : undefined}
+                            className={row}
+                          >
+                            {label}
+                          </Link>
+                        )}
+                        {kids.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setOpenKey(open ? null : m.key)}
+                            aria-expanded={open}
+                            aria-controls={toggleId}
+                            aria-label={`${open ? "Hide" : "Show"} ${m.label} pages`}
+                            className="ml-0.5 grid size-8 shrink-0 place-items-center rounded-full text-fg-3 hover:bg-press hover:text-fg"
+                          >
+                            <ChevronRight className={cn("size-4 transition-transform duration-150", open && "rotate-90")} />
+                          </button>
+                        )}
+                      </div>
+                      {open && (
+                        <ul id={toggleId} className="relative mb-1 ml-[22px] mt-0.5 flex flex-col gap-px border-l border-separator pl-3">
+                          {kids.map((l) => {
+                            const on = active.leaf === l.href && active.module === m.key;
+                            const cls = cn(
+                              "flex h-[30px] items-center gap-2 rounded-full px-3 text-[14px] transition-colors",
+                              l.soon ? "text-fg-3" : on ? "bg-press font-semibold text-fg" : "text-fg-2 hover:bg-press hover:text-fg",
+                            );
+                            const inner = (
+                              <>
+                                <span className="flex-1 truncate">{l.label}</span>
+                                {l.soon ? <Soon /> : <Badge n={count(l.badgeKey)} />}
+                              </>
+                            );
+                            return (
+                              <li key={l.href}>
+                                {l.soon ? (
+                                  <span className={cls} aria-disabled title="Coming soon">
+                                    {inner}
+                                  </span>
+                                ) : l.fullLoad ? (
+                                  <a href={l.href} className={cls}>
+                                    {inner}
+                                  </a>
+                                ) : (
+                                  <Link href={l.href} onClick={onNavigate} aria-current={on ? "page" : undefined} className={cls}>
+                                    {inner}
+                                  </Link>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </nav>
+      )}
+    </div>
+  );
+}
+
+/** Items that stay under the scrolling list (Settings), above the profile menu. */
+function PinnedNav({ sections, onNavigate }: { sections: NavSection[]; onNavigate?: () => void }) {
+  const pathname = usePathname();
+  const items: NavModule[] = sections.find((x) => x.key === PINNED)?.items ?? [];
+  if (!items.length) return null;
+  return (
+    <ul className="flex flex-col gap-0.5 border-t border-separator pb-1 pt-2">
+      {items.map((m) => {
+        const Icon = icons[m.icon] ?? Briefcase;
+        const on = pathname === m.href || pathname.startsWith(`${m.href}/`);
+        const cls = cn("flex h-9 items-center gap-3 rounded-full px-3 text-[15px] transition-colors", m.soon ? "text-fg-3" : on ? "font-bold text-fg" : "text-fg hover:bg-press");
+        const body = (
+          <>
+            <Icon className={cn("size-[22px] shrink-0", on ? "stroke-[2.4]" : "stroke-[1.8]")} />
+            <span className="flex-1 truncate">{m.label}</span>
+            {m.soon && <Soon />}
+          </>
+        );
+        return (
+          <li key={m.key}>
+            {m.soon ? (
+              <span className={cls} aria-disabled title="Coming soon">
+                {body}
+              </span>
+            ) : (
+              <Link href={m.href} onClick={onNavigate} aria-current={on ? "page" : undefined} className={cls}>
+                {body}
+              </Link>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -220,6 +451,9 @@ function useClientModeRestoreGuard() {
   }, []);
 }
 
+/** Fades the list's bottom edge so it's clear there is more to scroll. */
+const fade = "[mask-image:linear-gradient(to_bottom,black_calc(100%-28px),transparent)]";
+
 export function Shell({
   sections,
   user,
@@ -246,9 +480,12 @@ export function Shell({
           <Brand />
           <NotificationsLink />
         </div>
-        <div className="mt-4 min-h-0 flex-1 overflow-y-auto scrollbar-thin">
-          <NavList sections={sections} />
+        <div className={cn("mt-3 min-h-0 flex-1 overflow-y-auto scrollbar-thin", fade)}>
+          <Suspense fallback={null}>
+            <NavList sections={sections} />
+          </Suspense>
         </div>
+        <PinnedNav sections={sections} />
         <UserMenu user={user} canClientMode={canClientMode} />
       </aside>
 
@@ -270,9 +507,12 @@ export function Shell({
                 <X className="size-5" />
               </button>
             </div>
-            <div className="mt-4 min-h-0 flex-1 overflow-y-auto">
-              <NavList sections={sections} onNavigate={() => setOpen(false)} />
+            <div className={cn("mt-3 min-h-0 flex-1 overflow-y-auto", fade)}>
+              <Suspense fallback={null}>
+                <NavList sections={sections} onNavigate={() => setOpen(false)} autoFocusFilter={false} />
+              </Suspense>
             </div>
+            <PinnedNav sections={sections} onNavigate={() => setOpen(false)} />
             <UserMenu user={user} canClientMode={canClientMode} />
           </div>
         </div>
