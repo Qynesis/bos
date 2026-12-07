@@ -139,12 +139,12 @@ export function navFor(actor: Actor): NavSection[] {
       label: "Finance",
       icon: "finance",
       href: "/manage/finance",
-      soon: true,
       children: leaves(
-        { label: "Overview", href: "/manage/finance", soon: true },
-        { label: "Ledger", href: "/manage/finance/ledger", soon: true },
-        { label: "Project budgets", href: "/manage/finance/budgets", soon: true },
-        { label: "Staff payouts and dues", href: "/manage/finance/payouts", soon: true },
+        { label: "Overview", href: "/manage/finance" },
+        { label: "Ledger", href: "/manage/finance/ledger" },
+        { label: "Project budgets", href: "/manage/finance/budgets" },
+        { label: "Staff payouts and dues", href: "/manage/finance/payouts" },
+        can("finance.categories.manage") && { label: "Categories", href: "/manage/finance/categories" },
       ),
     },
   );

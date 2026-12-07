@@ -468,7 +468,8 @@ export async function createInvoiceFromQuote(actor: Actor, quoteId: string, raw:
 
 // ───────── payments & receipts ─────────
 
-export const PAYMENT_METHODS = ["Bank transfer", "bKash", "Nagad", "Rocket", "Cash", "Card", "Cheque", "Other"] as const;
+export { PAYMENT_METHODS } from "@/modules/finance/schema";
+import { PAYMENT_METHODS } from "@/modules/finance/schema";
 
 export const paymentInput = z.object({
   amountMinor: z.number().int().positive("Enter the amount received."),
