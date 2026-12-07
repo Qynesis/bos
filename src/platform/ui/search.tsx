@@ -45,3 +45,42 @@ export function SearchField({ placeholder = "Search", className, param = "q" }: 
     </div>
   );
 }
+
+/** A compact select whose value lives in the URL (?param=), for list filters. An empty value removes the param. */
+export function ParamSelect({
+  param,
+  label,
+  className,
+  children,
+}: {
+  param: string;
+  /** Accessible name; the first option usually reads as the "any" choice. */
+  label: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  return (
+    <select
+      aria-label={label}
+      title={label}
+      value={params.get(param) ?? ""}
+      onChange={(e) => {
+        const next = new URLSearchParams(params.toString());
+        if (e.target.value) next.set(param, e.target.value);
+        else next.delete(param);
+        next.delete("page");
+        router.replace(`${pathname}${next.size ? `?${next}` : ""}`, { scroll: false });
+      }}
+      className={cn(
+        "select-chevron h-9 max-w-full appearance-none truncate rounded-full bg-press pl-4 pr-9 text-subhead font-medium text-fg outline-none focus:ring-2 focus:ring-accent",
+        params.get(param) && "bg-accent-soft text-accent",
+        className,
+      )}
+    >
+      {children}
+    </select>
+  );
+}

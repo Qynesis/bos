@@ -8,7 +8,20 @@ import { dateOnly } from "@/platform/lib/dates";
 import { loadAccess } from "@/platform/auth/actor";
 import { hasPermission } from "@/platform/authz/engine";
 import type { Prisma } from "@/generated/prisma/client";
-import { commentInput, routeInput, ticketEditInput, ticketInput, ticketKindLabel, ticketStatusLabel, type TicketInput, type TicketKind, type TicketStatus } from "./ticket-schema";
+import {
+  boardMove,
+  commentInput,
+  quickTicketInput,
+  routeInput,
+  ticketEditInput,
+  ticketInput,
+  ticketKindLabel,
+  ticketStatusLabel,
+  type BoardOp,
+  type TicketInput,
+  type TicketKind,
+  type TicketStatus,
+} from "./ticket-schema";
 
 // ── Routing ────────────────────────────────────────────────────────────────
 
@@ -281,4 +294,43 @@ export async function editTicket(actor: Actor, id: string, raw: Record<string, u
     await event(tx, id, actor.userId, "edited", null, { fields: changed });
     await audit(tx, actor.userId, { action: "ticket.edit", entity: "ticket", entityId: id, summary: `Edited ${t.project.code}-${t.number} (${changed.join(", ")})` });
   });
+}
+
+// ── Board ──────────────────────────────────────────────────────────────────
+
+/** A card dropped on another board column. The rules are `boardMove`; each op is the regular use case. */
+export async function moveOnBoard(actor: Actor, id: string, to: TicketStatus): Promise<BoardOp> {
+  const t = await loadTicket(id);
+  if (!canReadTicket(actor, t)) throw new NotFoundError("Ticket");
+  const move = boardMove(t.status, to, ticketAbilities(actor, t));
+  if (!move) throw new AppError("The ticket is already there.", "CONFLICT");
+  if ("error" in move) throw new AppError(move.error, "FORBIDDEN");
+  if (move.op === "APPROVE") await approveTicket(actor, id);
+  else await moveTicket(actor, id, move.op);
+  return move.op;
+}
+
+/**
+ * Board quick add: a title in a column. Anything past Open is approved by the person adding it (they take
+ * responsibility), then moved along with the regular use cases, so the timeline reads like it happened by hand.
+ */
+export async function quickAddTicket(actor: Actor, raw: Record<string, unknown>) {
+  const input = quickTicketInput.parse(raw);
+  if (input.status === "DONE") throw new AppError("Add the ticket to an earlier column, then mark it done.", "INVALID");
+  if (input.status !== "OPEN" && !actor.can("tickets.approve", input.projectId))
+    throw new AppError("You can add tickets to Open only. A manager approves them from there.", "FORBIDDEN");
+  const opened = await openTicket(actor, { projectId: input.projectId, title: input.title, kind: input.kind, priority: 2 });
+  if (input.status === "OPEN") return { id: opened.id, status: opened.status as TicketStatus, note: null };
+  if (opened.status === "OPEN") await approveTicket(actor, opened.id);
+  const path: TicketStatus[] = input.status === "IN_REVIEW" ? ["IN_PROGRESS", "IN_REVIEW"] : input.status === "IN_PROGRESS" ? ["IN_PROGRESS"] : [];
+  for (const step of path) {
+    const t = await loadTicket(opened.id);
+    const move = boardMove(t.status, step, ticketAbilities(actor, t));
+    if (!move || "error" in move) {
+      // A routing rule gave it to someone else; leave it where it is.
+      return { id: t.id, status: t.status, note: `A routing rule made someone else responsible, so it stays in ${ticketStatusLabel[t.status]}.` };
+    }
+    await moveTicket(actor, t.id, move.op as "IN_PROGRESS" | "IN_REVIEW");
+  }
+  return { id: opened.id, status: input.status as TicketStatus, note: null };
 }

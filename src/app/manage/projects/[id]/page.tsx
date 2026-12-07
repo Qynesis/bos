@@ -17,10 +17,14 @@ import { Due, Progress } from "@/platform/ui/due";
 import { formatMoney } from "@/platform/money";
 import { relativeTime, shortDate, toISODate } from "@/platform/lib/dates";
 import * as A from "../actions";
-import { listTickets } from "@/modules/work/tickets-queries";
+import { assigneeFilterOptions, boardTickets, listTickets } from "@/modules/work/tickets-queries";
 import { TicketTable } from "@/modules/work/components/ticket-table";
+import { TicketBoard } from "@/modules/work/components/ticket-board";
+import { LayoutSwitch, TicketFilterBar, type TicketLayout } from "@/modules/work/components/ticket-filters";
 import { NewTicketButton } from "@/modules/work/components/ticket-forms";
-import { openTicketAction } from "../../tickets/actions";
+import { TICKET_KINDS, type TicketKind } from "@/modules/work/ticket-schema";
+import { withParam } from "@/platform/lib/url";
+import { boardMoveAction, openTicketAction, quickAddTicketAction } from "../../tickets/actions";
 import { listDocuments, studioOptions, templateOptions } from "@/modules/documents/queries";
 import { DocumentTable } from "@/modules/documents/components/document-table";
 import { NewDocumentButton } from "@/modules/documents/components/new-document";
@@ -35,12 +39,13 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 const TABS = ["overview", "requirements", "team", "tickets", "documents", "activity"] as const;
 type Tab = (typeof TABS)[number];
 
-export default async function ProjectPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }> }) {
+export default async function ProjectPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
   const actor = await requireActor();
   const { id } = await params;
   const p = await getProject(actor, id);
   if (!p) notFound();
-  const tab: Tab = (TABS as readonly string[]).includes((await searchParams).tab ?? "") ? ((await searchParams).tab as Tab) : "overview";
+  const sp = await searchParams;
+  const tab: Tab = (TABS as readonly string[]).includes(sp.tab ?? "") ? (sp.tab as Tab) : "overview";
   const canEdit = actor.can("projects.update", id);
   const canManageTeam = actor.can("projects.members.manage", id);
   const done = p.status === "DELIVERED" || p.status === "CLOSED" || p.status === "CANCELLED";
@@ -54,8 +59,19 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
     tab === "activity" || tab === "overview" ? projectActivity(id, tab === "activity" ? 200 : 8) : Promise.resolve([]),
   ]);
   const names = await userNames(activity.map((a) => a.actorId));
-  const tickets = tab === "tickets" ? await listTickets(actor, { view: "all", projectId: id }) : [];
-  const closedTickets = tab === "tickets" ? await listTickets(actor, { view: "closed", projectId: id }) : [];
+  const layout: TicketLayout = sp.layout === "table" ? "table" : "board";
+  const ticketFilters = { projectId: id, kind: sp.kind, q: sp.q, who: sp.who };
+  const [tickets, closedTickets, board, ticketPeople] =
+    tab === "tickets"
+      ? await Promise.all([
+          layout === "table" ? listTickets(actor, { view: "all", ...ticketFilters }) : [],
+          layout === "table" ? listTickets(actor, { view: "closed", ...ticketFilters }) : [],
+          layout === "board" ? boardTickets(actor, { scope: "all", ...ticketFilters }) : null,
+          assigneeFilterOptions(id),
+        ])
+      : [[], [], null, []];
+  const ticketsFiltered = Boolean(sp.kind || sp.q || sp.who);
+  const canAddTicket = actor.can("tickets.create", id) && p.status !== "CANCELLED" && p.status !== "CLOSED";
   const canDocs = actor.can("documents.view", id);
   const [docs, docOpts, docTemplates] =
     tab === "documents" && canDocs ? await Promise.all([listDocuments(actor, { projectId: id, status: "all" }), studioOptions(actor), templateOptions()]) : [[], null, []];
@@ -263,19 +279,53 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
       )}
 
       {tab === "tickets" && (
-        <div className="space-y-8">
-          <section>
-            <div className="flex items-end justify-between gap-3 px-4 pb-2">
-              <h2 className="text-headline font-semibold">Open tickets</h2>
-              {actor.can("tickets.create", id) && <NewTicketButton action={openTicketAction} projects={[]} projectId={id} />}
+        <div className="space-y-6">
+          <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+            <div className="flex flex-wrap items-center gap-2">
+              <LayoutSwitch base={base} sp={sp} value={layout} fallback="board" />
+              <TicketFilterBar people={ticketPeople} canBeAssigned={Boolean(actor.employeeId)} />
             </div>
-            <TicketTable rows={tickets} showProject={false} empty={{ title: "No open tickets", text: "Tasks, issues, change requests and support requests for this project appear here." }} />
-          </section>
-          {closedTickets.length > 0 && (
-            <section>
-              <h2 className="px-4 pb-2 text-headline font-semibold">Closed</h2>
-              <TicketTable rows={closedTickets} showProject={false} />
-            </section>
+            {canAddTicket && <NewTicketButton action={openTicketAction} projects={[]} projectId={id} />}
+          </div>
+          {board ? (
+            <TicketBoard
+              cards={board.cards}
+              doneTotal={board.doneTotal}
+              doneHref={withParam(base, sp, "layout", "table")}
+              showProject={false}
+              quickAdd={
+                canAddTicket
+                  ? {
+                      projects: [{ id, code: p.code, name: p.name, approve: actor.can("tickets.approve", id) }],
+                      fixedProjectId: id,
+                      kind: (TICKET_KINDS as readonly string[]).includes(sp.kind ?? "") ? (sp.kind as TicketKind) : undefined,
+                    }
+                  : null
+              }
+              moveAction={boardMoveAction}
+              quickAddAction={quickAddTicketAction}
+            />
+          ) : (
+            <>
+              <section>
+                <h2 className="px-4 pb-2 text-headline font-semibold">Open tickets</h2>
+                <TicketTable
+                  rows={tickets}
+                  showProject={false}
+                  empty={
+                    ticketsFiltered
+                      ? { title: "No tickets match", text: "Try another filter or clear the search." }
+                      : { title: "No open tickets", text: "Tasks, issues, change requests and support requests for this project appear here." }
+                  }
+                />
+              </section>
+              {closedTickets.length > 0 && (
+                <section>
+                  <h2 className="px-4 pb-2 text-headline font-semibold">Closed</h2>
+                  <TicketTable rows={closedTickets} showProject={false} />
+                </section>
+              )}
+            </>
           )}
         </div>
       )}

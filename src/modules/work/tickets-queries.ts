@@ -3,7 +3,7 @@ import { db } from "@/platform/db";
 import type { Actor } from "@/platform/auth/actor";
 import type { Prisma } from "@/generated/prisma/client";
 import { canReadTicket, ticketAbilities } from "./tickets-service";
-import { ACTIVE_TICKET_STATUSES, TICKET_KINDS, type TicketKind } from "./ticket-schema";
+import { ACTIVE_TICKET_STATUSES, TICKET_KINDS, type TicketKind, type TicketStatus } from "./ticket-schema";
 
 export type TicketView = "mine" | "approvals" | "opened" | "all" | "closed";
 
@@ -44,16 +44,28 @@ export function viewWhere(actor: Actor, view: TicketView): Prisma.TicketWhereInp
   }
 }
 
-export async function listTickets(actor: Actor, f: { view: TicketView; projectId?: string; kind?: string; q?: string }) {
-  const base = viewWhere(actor, f.view);
-  if (!base) return [];
-  const and: Prisma.TicketWhereInput[] = [base, browsable(actor)];
-  if (f.projectId) and.push({ projectId: f.projectId });
+export type TicketFilters = { projectId?: string; kind?: string; q?: string; /** "me", "none" or an employee id */ who?: string };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function filterWhere(actor: Actor, f: TicketFilters): Prisma.TicketWhereInput[] {
+  const and: Prisma.TicketWhereInput[] = [];
+  if (f.projectId && UUID.test(f.projectId)) and.push({ projectId: f.projectId });
   if (f.kind && (TICKET_KINDS as readonly string[]).includes(f.kind)) and.push({ kind: f.kind as TicketKind });
+  if (f.who === "me") and.push({ assignees: { some: { employee: { userId: actor.userId } } } });
+  else if (f.who === "none") and.push({ assignees: { none: {} } });
+  else if (f.who && UUID.test(f.who)) and.push({ assignees: { some: { employeeId: f.who } } });
   if (f.q) {
     const n = Number(f.q.replace(/^.*-/, ""));
     and.push({ OR: [{ title: { contains: f.q, mode: "insensitive" } }, ...(Number.isInteger(n) && n > 0 ? [{ number: n }] : [])] });
   }
+  return and;
+}
+
+export async function listTickets(actor: Actor, f: TicketFilters & { view: TicketView }) {
+  const base = viewWhere(actor, f.view);
+  if (!base) return [];
+  const and: Prisma.TicketWhereInput[] = [base, browsable(actor), ...filterWhere(actor, f)];
   return db.ticket.findMany({
     where: { AND: and },
     orderBy: [{ priority: "asc" }, { updatedAt: "desc" }],
@@ -129,4 +141,65 @@ export async function listRoutes(actor: Actor) {
 /** People who may own routed tickets (have an account). Approval rights are re-checked on save. */
 export async function routeOwnerOptions() {
   return db.user.findMany({ where: { disabledAt: null, employee: { isNot: null } }, orderBy: { name: "asc" }, select: { id: true, name: true } });
+}
+
+// ── Board ──────────────────────────────────────────────────────────────────
+
+export type BoardScope = "mine" | "all" | "opened";
+export const DONE_ON_BOARD = 30;
+
+/** Cards for a board: every active ticket in scope plus the most recently finished ones, with what the viewer may do. */
+export async function boardTickets(actor: Actor, f: TicketFilters & { scope: BoardScope }) {
+  const scope: Prisma.TicketWhereInput =
+    f.scope === "mine"
+      ? { OR: [{ responsibleId: actor.userId }, { assignees: { some: { employee: { userId: actor.userId } } } }] }
+      : f.scope === "opened"
+        ? { openedById: actor.userId }
+        : {};
+  const where = (status: Prisma.TicketWhereInput): Prisma.TicketWhereInput => ({ AND: [browsable(actor), scope, status, ...filterWhere(actor, f)] });
+  const select = {
+    id: true,
+    number: true,
+    title: true,
+    kind: true,
+    status: true,
+    priority: true,
+    dueOn: true,
+    updatedAt: true,
+    closedAt: true,
+    projectId: true,
+    openedById: true,
+    responsibleId: true,
+    project: { select: { id: true, code: true, name: true } },
+    assignees: { orderBy: { createdAt: "asc" }, select: { employee: { select: { fullName: true, userId: true } } } },
+  } satisfies Prisma.TicketSelect;
+  const [active, done, doneTotal] = await Promise.all([
+    db.ticket.findMany({ where: where({ status: { in: ACTIVE_TICKET_STATUSES } }), orderBy: [{ priority: "asc" }, { dueOn: { sort: "asc", nulls: "last" } }, { updatedAt: "desc" }], take: 500, select }),
+    db.ticket.findMany({ where: where({ status: "DONE" }), orderBy: { closedAt: { sort: "desc", nulls: "last" } }, take: DONE_ON_BOARD, select }),
+    db.ticket.count({ where: where({ status: "DONE" }) }),
+  ]);
+  const cards = [...active, ...done].map((t) => ({
+    id: t.id,
+    ref: `${t.project.code}-${t.number}`,
+    title: t.title,
+    kind: t.kind as TicketKind,
+    status: t.status as TicketStatus,
+    priority: t.priority,
+    dueOn: t.dueOn ? t.dueOn.toISOString().slice(0, 10) : null,
+    project: t.project,
+    assignees: t.assignees.map((a) => a.employee.fullName),
+    can: ticketAbilities(actor, t),
+  }));
+  return { cards, doneTotal };
+}
+export type BoardCard = Awaited<ReturnType<typeof boardTickets>>["cards"][number];
+
+/** People to filter tickets by: the project's team first (when given), then everyone else with an account. */
+export async function assigneeFilterOptions(projectId?: string) {
+  const people = await db.employee.findMany({
+    where: { status: { not: "EXITED" }, userId: { not: null } },
+    orderBy: { fullName: "asc" },
+    select: { id: true, fullName: true, projectMembers: projectId ? { where: { projectId, removedAt: null }, select: { id: true } } : { take: 0, select: { id: true } } },
+  });
+  return people.map((p) => ({ id: p.id, name: p.fullName, member: p.projectMembers.length > 0 }));
 }

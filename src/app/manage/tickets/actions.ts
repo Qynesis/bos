@@ -2,7 +2,9 @@
 import { requireActor } from "@/platform/auth/actor";
 import { runAction } from "@/platform/action";
 import { formToObject } from "@/platform/lib/zod";
+import { AppError } from "@/platform/errors";
 import * as T from "@/modules/work/tickets-service";
+import { BOARD_COLUMNS, boardOpMessage, type BoardColumn } from "@/modules/work/ticket-schema";
 
 const ids = (form: FormData, key: string) => form.getAll(key).map(String).filter(Boolean);
 
@@ -53,4 +55,18 @@ export async function saveRouteAction(id: string | null, form: FormData) {
 export async function setRouteActiveAction(id: string, active: boolean) {
   const actor = await requireActor();
   return runAction(() => T.setRouteActive(actor, id, active), active ? "Rule turned on" : "Rule turned off");
+}
+
+export async function boardMoveAction(id: string, to: BoardColumn) {
+  const actor = await requireActor();
+  return runAction(async () => {
+    if (!(BOARD_COLUMNS as readonly string[]).includes(to)) throw new AppError("Choose one of the board columns.");
+    const op = await T.moveOnBoard(actor, id, to);
+    return { op, message: boardOpMessage[op] };
+  });
+}
+
+export async function quickAddTicketAction(form: FormData) {
+  const actor = await requireActor();
+  return runAction(() => T.quickAddTicket(actor, formToObject(form)), "Ticket added");
 }

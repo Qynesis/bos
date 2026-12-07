@@ -1,5 +1,5 @@
 "use client";
-import { useOptimistic, useState, useTransition } from "react";
+import { useId, useOptimistic, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
@@ -151,6 +151,7 @@ export function RequirementsList({
   const router = useRouter();
   const [, start] = useTransition();
   const [list, setList] = useOptimistic(items);
+  const dndId = useId(); // stable dnd-kit aria ids between server and client
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   const done = list.filter((r) => r.done).length;
 
@@ -193,7 +194,7 @@ export function RequirementsList({
       </div>
       {list.length > 0 && (
         <div className="inset-rows overflow-hidden rounded-group border border-separator bg-surface">
-          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+          <DndContext id={dndId} sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
             <SortableContext items={list.map((r) => r.id)} strategy={verticalListSortingStrategy}>
               {list.map((r) => (
                 <SortableReq
