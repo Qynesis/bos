@@ -166,6 +166,52 @@ export async function duplicateDocument(actor: Actor, id: string): Promise<{ id:
 
 // ───────── edit ─────────
 
+/** Where client signatures (scans or photos the client gave us) are stored; never a staff signature. */
+export const CLIENT_SIGNATURE_PREFIX = "brand/client-signature/";
+
+/**
+ * Signatures can't be smuggled in through autosave: every newly placed company signature needs the right to place
+ * it (own or others'), company slots never carry a raw image, client slots only take client signature uploads, and
+ * no image block or logo may point at a stored signature. Slots unchanged since the last save are left alone, so a
+ * colleague can still edit a document someone else signed.
+ */
+async function checkSignaturesAndImages(actor: Actor, model: DocumentModel, previousRaw: unknown) {
+  const prev = documentModel.safeParse(previousRaw);
+  const before = new Map<string, { signatoryId: string | null; imageAssetId: string | null }>();
+  if (prev.success) for (const b of prev.data.blocks) if (b.type === "signatures") for (const sl of b.slots) before.set(sl.id, sl);
+  const assetIds = new Set<string>();
+  if (model.header.logo.assetId) assetIds.add(model.header.logo.assetId);
+  const clientImages = new Set<string>();
+  for (const b of model.blocks) {
+    if (b.type === "image" && b.assetId) assetIds.add(b.assetId);
+    if (b.type !== "signatures") continue;
+    for (const sl of b.slots) {
+      const old = before.get(sl.id);
+      if (sl.party === "COMPANY") {
+        if (sl.imageAssetId && sl.imageAssetId !== old?.imageAssetId) throw new AppError("Company signatures come from Settings → Signatures. Pick the person instead.", "INVALID");
+        if (sl.signatoryId && sl.signatoryId !== old?.signatoryId) {
+          const s = await db.signatory.findUnique({ where: { id: sl.signatoryId }, select: { active: true, displayName: true, employee: { select: { userId: true } } } });
+          if (!s || !s.active) throw new AppError("That signature can't be used any more. Pick another person.", "CONFLICT");
+          if (s.employee.userId === actor.userId) actor.require("documents.signature.use_own");
+          else if (!actor.can("documents.signature.use_others")) throw new ForbiddenError(`You can't place ${s.displayName}'s signature. Ask them, or someone allowed to place others' signatures.`);
+        }
+      } else if (sl.imageAssetId && sl.imageAssetId !== old?.imageAssetId) clientImages.add(sl.imageAssetId);
+    }
+  }
+  const ids = [...assetIds, ...clientImages];
+  if (!ids.length) return;
+  const assets = new Map((await db.brandAsset.findMany({ where: { id: { in: ids } }, select: { id: true, kind: true, key: true } })).map((a) => [a.id, a]));
+  for (const id of assetIds) {
+    const a = assets.get(id);
+    if (a && a.kind === "SIGNATURE") throw new AppError("Signatures can only be placed in a signature block.", "INVALID");
+  }
+  for (const id of clientImages) {
+    const a = assets.get(id);
+    if (!a) throw new NotFoundError("Signature image");
+    if (a.kind === "SIGNATURE" && !a.key.startsWith(CLIENT_SIGNATURE_PREFIX)) throw new AppError("Upload the client's signature in the signature block.", "INVALID");
+  }
+}
+
 export const saveInput = z.object({
   model: z.unknown(),
   internal: z.unknown().optional(),
@@ -189,6 +235,7 @@ export async function saveDocument(actor: Actor, id: string, raw: z.input<typeof
   if (!parsed.success) throw new AppError("Some document fields are invalid. Undo the last change and try again.", "INVALID");
   const model = parsed.data;
   if (!isCurrencyCode(model.currency)) throw new AppError("Choose a valid currency.", "INVALID");
+  await checkSignaturesAndImages(actor, model, doc.model);
 
   const data: Prisma.DocumentUpdateInput = { model: model as Prisma.InputJsonValue, modelVersion: model.version };
   if (doc.status === "DRAFT") {

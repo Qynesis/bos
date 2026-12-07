@@ -164,6 +164,13 @@ function PricingView({ s, b }: { s: S; b: Extract<Block, { type: "pricing" }> })
   return <Grid s={s} cols={cols} rows={rows} total={[{ text: "" }, { text: s.r(b.balanceLabel) }, ...pad, { text: amount(s.m, t.balance) }]} />;
 }
 
+/** Fits a signature image into `height` pt (never wider than the 170 pt slot), keeping its proportions. */
+function signatureBox(img: PdfImage, height: number) {
+  const ratio = img.width && img.height ? img.width / img.height : 3;
+  const w = Math.min(170, height * ratio);
+  return { width: w, height: w / ratio, marginBottom: 1 };
+}
+
 function SignaturesView({ s, b }: { s: S; b: Extract<Block, { type: "signatures" }> }) {
   const slots = b.slots;
   if (!slots.length) return null;
@@ -178,7 +185,10 @@ function SignaturesView({ s, b }: { s: S; b: Extract<Block, { type: "signatures"
         const title = slot.title || sig?.title || "";
         return (
           <View key={slot.id} style={{ width: 170, ...lh(s.m.theme.tableSize, 1.2) }}>
-            <View style={{ height: 46, justifyContent: "flex-end" }}>{img && <Image src={{ data: img.data, format: img.format }} style={{ maxHeight: 44, maxWidth: 150, objectFit: "contain" }} />}</View>
+            {/* The image sits on the line: bottom-aligned in a box as tall as the chosen size (blank line when none). */}
+            <View style={{ height: Math.max(46, slot.imageHeight + 2), justifyContent: "flex-end", alignItems: "flex-start" }}>
+              {img && <Image src={{ data: img.data, format: img.format }} style={signatureBox(img, slot.imageHeight)} />}
+            </View>
             <View style={{ borderTopWidth: 0.6, borderColor: "#000000", borderStyle: "solid", paddingTop: 3 }}>
               {slot.label && <Text style={{ color: s.m.theme.muted }}>{s.r(slot.label)}</Text>}
               {name && <Text style={{ fontWeight: 700, marginTop: 1 }}>{s.r(name)}</Text>}

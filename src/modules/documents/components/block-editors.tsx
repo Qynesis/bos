@@ -2,6 +2,8 @@ import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
 import { formatMoney } from "@/platform/money";
 import { InternalBadge } from "@/platform/ui/badge";
 import { cn } from "@/platform/ui/cn";
+import type { FormAction } from "@/platform/ui/form";
+import { SignatureSlotTools } from "./signature-tools";
 import { documentTotal, newId, pricingTotals, sumColumn, termAmount, type Block, type DocumentModel } from "../model";
 import { AreaIn, Label, MoneyIn, NumIn, SelectIn, TextIn, Toggle } from "./fields";
 
@@ -10,6 +12,19 @@ export type Internal = { costs: Record<string, number>; notes: string };
 export type StudioOpts = {
   signatories: { id: string; name: string; title: string; hasImage: boolean }[];
   assets: { id: string; kind: string; name: string }[];
+  /** Signature uploads from the studio. Absent where uploads aren't offered (client mode). */
+  signing?: SigningTools;
+};
+
+export type SigningTools = {
+  /** The viewer's own signatory entry, if they have one. */
+  own: { id: string; hasImage: boolean; active: boolean } | null;
+  /** May store their own signature (documents.signature.use_own and an employee record). */
+  canAddOwn: boolean;
+  /** Settings → Signatures, for people who manage everyone's signatures. */
+  manageHref: string | null;
+  ownAction: FormAction<{ signatoryId: string }>;
+  clientAction: FormAction<{ assetId: string }>;
 };
 
 const iconBtn = "inline-flex size-8 shrink-0 items-center justify-center rounded-full text-fg-2 hover:bg-press hover:text-fg disabled:opacity-30";
@@ -408,13 +423,23 @@ export function TermsEditor({ b, set, m }: { b: B<"paymentTerms">; set: (b: B<"p
 // ───────── signatures ─────────
 
 export function SignaturesEditor({ b, set, opts }: { b: B<"signatures">; set: (b: B<"signatures">) => void; opts: StudioOpts }) {
-  const upd = (id: string, patch: Partial<B<"signatures">["slots"][number]>) => set({ ...b, slots: b.slots.map((x) => (x.id === id ? { ...x, ...patch } : x)) });
+  // Placing a signature in a hidden section shows the section: otherwise nothing would print.
+  const upd = (id: string, patch: Partial<B<"signatures">["slots"][number]>) =>
+    set({ ...b, hidden: patch.signatoryId || patch.imageAssetId ? false : b.hidden, slots: b.slots.map((x) => (x.id === id ? { ...x, ...patch } : x)) });
   return (
     <div className="space-y-2">
+      {b.hidden && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-warning-soft px-3 py-2 text-subhead">
+          <span>This section is hidden, so no signatures print.</span>
+          <button type="button" onClick={() => set({ ...b, hidden: false })} className="font-semibold text-accent hover:underline">
+            Show it
+          </button>
+        </div>
+      )}
       {b.slots.map((s, i) => (
         <div key={s.id} className="space-y-2 rounded-[10px] border border-separator p-2.5">
           <div className="flex items-center gap-2">
-            <SelectIn value={s.party} onChange={(v) => upd(s.id, { party: v as "COMPANY" | "CLIENT", signatoryId: null, label: v === "CLIENT" ? "Accepted by" : "Authorized by" })} className="flex-1" aria-label="Who signs">
+            <SelectIn value={s.party} onChange={(v) => upd(s.id, { party: v as "COMPANY" | "CLIENT", signatoryId: null, imageAssetId: null, label: v === "CLIENT" ? "Accepted by" : "Authorized by", name: v === "CLIENT" ? "{client}" : "" })} className="flex-1" aria-label="Who signs">
               <option value="COMPANY">Signed by us</option>
               <option value="CLIENT">Signed by the client</option>
             </SelectIn>
@@ -423,8 +448,9 @@ export function SignaturesEditor({ b, set, opts }: { b: B<"signatures">; set: (b
           {s.party === "COMPANY" && (
             <label className="block">
               <span className="mb-1 block text-footnote font-medium text-fg-2">Signature</span>
-              <SelectIn value={s.signatoryId ?? ""} onChange={(v) => upd(s.id, { signatoryId: v || null })}>
+              <SelectIn value={s.signatoryId ?? ""} onChange={(v) => upd(s.id, { signatoryId: v || null, imageAssetId: null })}>
                 <option value="">Blank line (sign by hand)</option>
+                {s.signatoryId && !opts.signatories.some((x) => x.id === s.signatoryId) && <option value={s.signatoryId}>Placed by someone else</option>}
                 {opts.signatories.map((x) => (
                   <option key={x.id} value={x.id}>
                     {x.name} · {x.title}
@@ -432,9 +458,9 @@ export function SignaturesEditor({ b, set, opts }: { b: B<"signatures">; set: (b
                   </option>
                 ))}
               </SelectIn>
-              {opts.signatories.length === 0 && <p className="mt-1 text-footnote text-fg-3">No stored signatures you can use yet. They are added in Settings.</p>}
             </label>
           )}
+          <SignatureSlotTools slot={s} opts={opts} onChange={(patch) => upd(s.id, patch)} />
           <div className="grid gap-2 sm:grid-cols-3">
             <label className="block">
               <span className="mb-1 block text-footnote font-medium text-fg-2">Caption</span>
@@ -454,7 +480,7 @@ export function SignaturesEditor({ b, set, opts }: { b: B<"signatures">; set: (b
       ))}
       <div className="flex flex-wrap items-center gap-3">
         {b.slots.length < 3 && (
-          <AddButton onClick={() => set({ ...b, slots: [...b.slots, { id: newId("s"), party: b.slots.some((x) => x.party === "COMPANY") ? "CLIENT" : "COMPANY", signatoryId: null, imageAssetId: null, label: b.slots.some((x) => x.party === "COMPANY") ? "Accepted by" : "Authorized by", name: "", title: "", showDate: true, date: "" }] })}>
+          <AddButton onClick={() => set({ ...b, slots: [...b.slots, { id: newId("s"), party: b.slots.some((x) => x.party === "COMPANY") ? "CLIENT" : "COMPANY", signatoryId: null, imageAssetId: null, imageHeight: 40, label: b.slots.some((x) => x.party === "COMPANY") ? "Accepted by" : "Authorized by", name: b.slots.some((x) => x.party === "COMPANY") ? "{client}" : "", title: "", showDate: true, date: "" }] })}>
             Add signature
           </AddButton>
         )}
@@ -552,7 +578,7 @@ export function newBlock(type: Block["type"]): Block {
     case "closing":
       return { id, type, title: "", hidden: false, text: "Thank you for considering {company}.", align: "center", bold: true };
     case "signatures":
-      return { id, type, title: "", hidden: false, layout: "row", align: "right", slots: [{ id: newId("s"), party: "COMPANY", signatoryId: null, imageAssetId: null, label: "Authorized by", name: "", title: "", showDate: true, date: "" }] };
+      return { id, type, title: "", hidden: false, layout: "row", align: "right", slots: [{ id: newId("s"), party: "COMPANY", signatoryId: null, imageAssetId: null, imageHeight: 40, label: "Authorized by", name: "", title: "", showDate: true, date: "" }] };
     case "spacer":
       return { id, type, title: "", hidden: false, height: 16 };
     case "pageBreak":

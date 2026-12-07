@@ -204,7 +204,7 @@ export async function getStudioDocument(actor: Actor, id: string): Promise<Studi
 
 /** Choices for the studio's "for" pickers and signature slots. */
 export async function studioOptions(actor: Actor) {
-  const [clients, projects, signatories, assets] = await Promise.all([
+  const [clients, projects, signatories, assets, own] = await Promise.all([
     db.client.findMany({ orderBy: { name: "asc" }, take: 1000, select: { id: true, name: true, code: true } }),
     db.project.findMany({
       where: actor.can("documents.view") ? {} : { id: { in: [...actor.access.memberProjectIds] } },
@@ -214,6 +214,7 @@ export async function studioOptions(actor: Actor) {
     }),
     db.signatory.findMany({ where: { active: true }, orderBy: { displayName: "asc" }, select: { id: true, displayName: true, title: true, signatureAssetId: true, employee: { select: { userId: true } } } }),
     db.brandAsset.findMany({ where: { archived: false, kind: { in: ["LOGO", "IMAGE", "STAMP"] } }, orderBy: { createdAt: "desc" }, select: { id: true, kind: true, name: true } }),
+    db.signatory.findFirst({ where: { employee: { userId: actor.userId } }, select: { id: true, active: true, signatureAssetId: true } }),
   ]);
   const canOthers = actor.can("documents.signature.use_others");
   const canOwn = actor.can("documents.signature.use_own");
@@ -224,6 +225,9 @@ export async function studioOptions(actor: Actor) {
       .filter((s) => canOthers || (canOwn && s.employee.userId === actor.userId))
       .map((s) => ({ id: s.id, name: s.displayName, title: s.title, hasImage: Boolean(s.signatureAssetId) })),
     assets,
+    ownSignature: own ? { id: own.id, hasImage: Boolean(own.signatureAssetId), active: own.active } : null,
+    canAddOwnSignature: canOwn && Boolean(actor.employeeId),
+    canManageSignatures: actor.can("documents.template.manage"),
   };
 }
 export type StudioOptions = Awaited<ReturnType<typeof studioOptions>>;

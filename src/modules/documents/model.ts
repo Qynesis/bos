@@ -105,6 +105,8 @@ export const signatureSlot = z.object({
   signatoryId: z.string().nullable().default(null),
   /** Client side (or override): an uploaded signature image. */
   imageAssetId: z.string().nullable().default(null),
+  /** Height of the signature image above the line, in points (keeps its proportions, max 170 pt wide). */
+  imageHeight: z.number().min(20).max(80).default(40),
   label: z.string().max(60).default("Authorized by"),
   name: z.string().max(120).default(""),
   title: z.string().max(120).default(""),

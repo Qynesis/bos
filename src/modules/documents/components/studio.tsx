@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { useCallback, useId, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -20,6 +20,7 @@ import {
   FileCheck2,
   FileText,
   GripVertical,
+  LayoutTemplate,
   Loader2,
   Lock,
   Mail,
@@ -62,6 +63,9 @@ import {
 } from "./block-editors";
 import { PdfPreview } from "./pdf-preview";
 import { EmailSheet, InvoiceFromQuoteSheet, PaymentSheet, RecordPanel, ShareSheet } from "./studio-sheets";
+import { SaveAsTemplateSheet } from "@/modules/settings/components/templates";
+
+const KIND_LABEL = { QUOTATION: "Quotation", INVOICE: "Invoice", RECEIPT: "Money receipt" } as const;
 
 const KIND_WORD = { QUOTATION: "quotation", INVOICE: "invoice", RECEIPT: "receipt" } as const;
 
@@ -78,6 +82,14 @@ export type StudioActions = {
   shareAction: (days: number) => Promise<ActionResult<{ url: string; message: string; phone: string | null; email: string | null; days: number }>>;
   revokeAction: (linkId: string) => Promise<ActionResult<void>>;
   emailAction: FormAction<void>;
+};
+
+export type TemplateTools = {
+  templates: { id: string; name: string; isDefault: boolean }[];
+  saveAction: FormAction<{ id: string; name: string }>;
+  /** Set while this draft is a scratch copy for editing a template's layout. */
+  editing: { id: string; name: string } | null;
+  finishAction: (() => Promise<ActionResult<{ id: string }> | undefined>) | null;
 };
 
 export type StudioPerms = { edit: boolean; issue: boolean; void: boolean; pay: boolean; invoice: boolean };
@@ -97,6 +109,7 @@ export function Studio({
   previewUrl,
   backHref,
   clientMode = false,
+  templateTools = null,
   ...actions
 }: {
   doc: StudioDocument;
@@ -105,6 +118,7 @@ export function Studio({
   previewUrl: string;
   backHref: string;
   clientMode?: boolean;
+  templateTools?: TemplateTools | null;
 } & StudioActions) {
   const router = useRouter();
   const wide = useSyncExternalStore(subscribeWide, () => window.matchMedia("(min-width: 1024px)").matches, () => true);
@@ -116,7 +130,9 @@ export function Studio({
   const [save, setSave] = useState<SaveState>("saved");
   const [pane, setPane] = useState<"edit" | "preview" | "record">("edit");
   const [open, setOpen] = useState<Record<string, boolean>>({});
-  const [sheet, setSheet] = useState<null | "share" | "email" | "payment" | "invoice">(null);
+  const [sheet, setSheet] = useState<null | "share" | "email" | "payment" | "invoice" | "template">(null);
+  const [finishing, startFinish] = useTransition();
+  const editingTemplate = clientMode ? null : (templateTools?.editing ?? null);
   const [issuing, startIssue] = useTransition();
 
   const locked = doc.status === "VOID" || doc.status === "ACCEPTED" || !perms.edit;
@@ -185,6 +201,7 @@ export function Studio({
   const previewBody = useMemo(() => JSON.stringify({ model, asIssued: issued && !unissued }), [model, issued, unissued]);
 
   // ── drag & drop ──
+  const dndId = useId(); // stable dnd-kit aria ids between server and client
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   function onDragEnd(e: DragEndEvent) {
     const { active, over } = e;
@@ -222,7 +239,7 @@ export function Studio({
   }
 
   const issueLabel = !issued ? `Issue ${kindWord}` : `Issue revision ${doc.revision + 1}`;
-  const showIssue = perms.issue && !locked && (!issued || unissued);
+  const showIssue = perms.issue && !locked && (!issued || unissued) && !editingTemplate;
   const fileHref = (format: "pdf" | "docx", draft = false) => `/api/documents/${doc.id}/file?format=${format}${draft ? "&draft=1" : ""}`;
 
   const editor = (
@@ -248,7 +265,7 @@ export function Studio({
           schedule(patch);
         }}
       />
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+      <DndContext id={dndId} sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={model.blocks.map((b) => b.id)} strategy={verticalListSortingStrategy}>
           {model.blocks.map((b, i) => (
             <BlockCard
@@ -393,7 +410,8 @@ export function Studio({
                 )}
                 {issued && doc.status !== "VOID" && <MenuItem onSelect={() => setSheet("email")}><Mail /> Email to client</MenuItem>}
                 {unissued && !locked && <MenuItem onSelect={discard}><RotateCcw /> Discard unissued changes</MenuItem>}
-                {perms.edit && <MenuItem onSelect={() => run(actions.duplicateAction, (d) => router.push(`/manage/documents/${d.id}`))}><Copy /> Duplicate</MenuItem>}
+                {perms.edit && !editingTemplate && <MenuItem onSelect={() => run(actions.duplicateAction, (d) => router.push(`/manage/documents/${d.id}`))}><Copy /> Duplicate</MenuItem>}
+                {templateTools && !editingTemplate && <MenuItem onSelect={() => void flush().then(() => setSheet("template"))}><LayoutTemplate /> Save as template</MenuItem>}
                 {issued && doc.status !== "VOID" && perms.void && (
                   <>
                     <MenuSeparator />
@@ -429,6 +447,38 @@ export function Studio({
       </header>
 
       {/* state banners */}
+      {editingTemplate && templateTools?.finishAction && (
+        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-accent/30 bg-accent-soft px-4 py-2.5 text-subhead md:px-5">
+          <LayoutTemplate className="size-4 shrink-0 text-accent" aria-hidden />
+          <p className="min-w-0 flex-1">
+            You’re editing the layout of the template <strong>“{editingTemplate.name}”</strong>. This is a scratch draft: when the layout is right, update the template.
+          </p>
+          <span className="flex gap-2">
+            <ConfirmAction
+              title="Discard these layout changes?"
+              description="The scratch draft is deleted and the template stays as it was."
+              confirmLabel="Discard"
+              danger
+              action={async () => actions.deleteAction()}
+              onSuccess={() => router.push("/manage/settings/templates")}
+              trigger={<Button size="sm" variant="secondary">Discard</Button>}
+            />
+            <Button
+              size="sm"
+              pending={finishing}
+              onClick={() =>
+                startFinish(async () => {
+                  if (!(await flush())) return void toast.error("Your last changes didn't save. Try again.");
+                  const res = await templateTools.finishAction!();
+                  if (res && !res.ok) toast.error(res.error);
+                })
+              }
+            >
+              <Check /> Update template
+            </Button>
+          </span>
+        </div>
+      )}
       {doc.status === "VOID" && <Banner tone="danger" icon={<XCircle />}>Void{doc.voidReason ? `: ${doc.voidReason}` : ""}. Kept for the record; duplicate it to start again.</Banner>}
       {doc.status === "ACCEPTED" && <Banner tone="success" icon={<Lock />}>Accepted by the client. The quotation is locked; make invoices from it with Create invoice.</Banner>}
       {unissued && !locked && (
@@ -469,6 +519,15 @@ export function Studio({
           <ShareSheet open={sheet === "share"} onOpenChange={(o) => setSheet(o ? "share" : null)} doc={doc} shareAction={actions.shareAction} revokeAction={actions.revokeAction} onEmail={() => setSheet("email")} />
           <EmailSheet open={sheet === "email"} onOpenChange={(o) => setSheet(o ? "email" : null)} doc={doc} company={model.header.companyName} emailAction={actions.emailAction} />
           {doc.kind === "INVOICE" && <PaymentSheet open={sheet === "payment"} onOpenChange={(o) => setSheet(o ? "payment" : null)} doc={doc} due={due} paymentAction={actions.paymentAction} receiptAction={actions.receiptAction} />}
+          {templateTools && !editingTemplate && (
+            <SaveAsTemplateSheet
+              open={sheet === "template"}
+              onOpenChange={(o) => setSheet(o ? "template" : null)}
+              kindLabel={KIND_LABEL[doc.kind]}
+              templates={templateTools.templates}
+              action={templateTools.saveAction}
+            />
+          )}
           {doc.kind === "QUOTATION" && <InvoiceFromQuoteSheet open={sheet === "invoice"} onOpenChange={(o) => setSheet(o ? "invoice" : null)} doc={doc} invoiceAction={actions.invoiceAction} />}
         </>
       )}

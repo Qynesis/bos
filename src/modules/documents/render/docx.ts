@@ -174,7 +174,7 @@ function block(c: Ctx, b: Block): (Paragraph | Table)[] {
         const name = slot.name || sig?.name || "";
         const title = slot.title || sig?.title || "";
         const kids: Paragraph[] = [
-          new Paragraph({ children: img ? [image(img, 150, 44)] : [new TextRun({ text: "", size: hp(t.tableSize) })], spacing: { before: img ? 0 : tw(36) } }),
+          new Paragraph({ children: img ? [image(img, 170, slot.imageHeight)] : [new TextRun({ text: "", size: hp(t.tableSize) })], spacing: { before: img ? 0 : tw(36) } }),
           new Paragraph({ border: { top: { style: BorderStyle.SINGLE, size: 6, color: "000000", space: 2 } }, children: slot.label ? runs(c.r(slot.label), t.tableSize, { color: hex(t.muted) }) : [] }),
         ];
         if (name) kids.push(new Paragraph({ children: runs(c.r(name), t.tableSize, { bold: true }) }));
