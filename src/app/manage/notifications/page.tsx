@@ -14,6 +14,11 @@ import { clearReadAction, markAllReadAction, setNotificationReadAction } from ".
 
 export const metadata: Metadata = { title: "Notifications" };
 
+/** Today and yesterday in Dhaka, for grouping. Outside the component: it reads the clock. */
+function recentDays() {
+  return { today: todayISO(), yesterday: dhakaISO(new Date(Date.now() - 86_400_000)) };
+}
+
 function dayLabel(d: Date, today: string, yesterday: string) {
   const iso = dhakaISO(d);
   if (iso === today) return "Today";
@@ -26,8 +31,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
   const sp = await searchParams;
   const show = sp.show === "all" ? "all" : "unread";
   const { rows, unread, total } = await listNotifications(actor, show);
-  const today = todayISO();
-  const yesterday = dhakaISO(new Date(Date.now() - 86_400_000));
+  const { today, yesterday } = recentDays();
   const items = rows.map((r) => ({ ...r, when: `${relativeTime(r.createdAt)} · ${dateTime(r.createdAt)}`, group: dayLabel(r.createdAt, today, yesterday) }));
   const readCount = total - unread;
 

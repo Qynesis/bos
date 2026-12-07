@@ -206,7 +206,7 @@ function TurnOnTwoFactor() {
           <div className="flex flex-col items-center gap-2 sm:flex-row sm:items-start sm:gap-4">
             <img src={setup.qr} alt="QR code for your authenticator app" width={180} height={180} className="rounded-xl bg-white p-2" />
             <div className="min-w-0 text-subhead text-fg-2">
-              <p>Can't scan? Add an account in the app by hand with this key:</p>
+              <p>Can&apos;t scan? Add an account in the app by hand with this key:</p>
               <p className="mt-1 break-all font-mono text-fg">{setup.secret}</p>
             </div>
           </div>
