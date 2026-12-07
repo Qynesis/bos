@@ -87,7 +87,12 @@ function NavList({ sections, onNavigate, autoFocusFilter }: { sections: NavSecti
   const { data: counts } = useCounts();
   const [query, setQuery] = useState("");
   const filterRef = useRef<HTMLInputElement>(null);
+  const activeRef = useRef<HTMLLIElement>(null);
   const active = activeNav(sections, pathname, new URLSearchParams(search.toString()));
+  // Keep the current module visible in a long list (e.g. Settings at the bottom on a short screen).
+  useEffect(() => {
+    activeRef.current?.scrollIntoView({ block: "nearest" });
+  }, [active.module]);
   // One module open at a time (keeps the list short). Follows the current page until the person picks another.
   const [openKey, setOpenKey] = useState<string | null>(active.module);
   const [followed, setFollowed] = useState(active.module);
@@ -221,7 +226,7 @@ function NavList({ sections, onNavigate, autoFocusFilter }: { sections: NavSecti
                   );
                   const toggleId = `nav-${m.key}`;
                   return (
-                    <li key={m.key}>
+                    <li key={m.key} ref={isActive ? activeRef : undefined}>
                       <div className="flex items-center">
                         {m.soon ? (
                           <span className={row} aria-disabled title="Coming soon">

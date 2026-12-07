@@ -148,6 +148,15 @@ export function navFor(actor: Actor): NavSection[] {
     },
   );
 
+  const settingsLeaves = leaves(
+    can("settings.manage") && { label: "Company profile", href: "/manage/settings" },
+    can("settings.manage") && { label: "Numbering", href: "/manage/settings/numbering" },
+    can("documents.template.manage") && { label: "Document templates", href: "/manage/settings/templates" },
+    can("documents.template.manage") && { label: "Signatures", href: "/manage/settings/signatures" },
+    (can("documents.template.manage") || can("settings.manage")) && { label: "Brand images", href: "/manage/settings/images" },
+    can("messages.channels.manage") && { label: "Channels", href: "/manage/settings/channels" },
+  );
+
   const company = modules(
     can("employees.view") && {
       key: "people",
@@ -169,18 +178,6 @@ export function navFor(actor: Actor): NavSection[] {
       children: leaves({ label: "Roles", href: "/manage/access" }, can("access.assign") && { label: "Per person", href: "/manage/access/people" }),
     },
     can("audit.view") && { key: "audit", label: "Audit trail", icon: "audit", href: "/manage/audit" },
-  );
-
-  // Pinned under the list, next to the profile menu, so it never scrolls away.
-  const settingsLeaves = leaves(
-    can("settings.manage") && { label: "Company profile", href: "/manage/settings" },
-    can("settings.manage") && { label: "Numbering", href: "/manage/settings/numbering" },
-    can("documents.template.manage") && { label: "Document templates", href: "/manage/settings/templates" },
-    can("documents.template.manage") && { label: "Signatures", href: "/manage/settings/signatures" },
-    (can("documents.template.manage") || can("settings.manage")) && { label: "Brand images", href: "/manage/settings/images" },
-    can("messages.channels.manage") && { label: "Channels", href: "/manage/settings/channels" },
-  );
-  const pinned = modules(
     settingsLeaves.length > 0 && {
       key: "settings",
       label: "Settings",
@@ -197,7 +194,6 @@ export function navFor(actor: Actor): NavSection[] {
     { key: "delivery", label: "Delivery", items: delivery },
     { key: "finance", label: "Finance", items: finance },
     { key: "company", label: "People & company", items: company },
-    { key: PINNED, items: pinned },
   ].filter((s) => s.items.length);
 }
 
