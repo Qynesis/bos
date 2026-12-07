@@ -60,7 +60,7 @@ export function navFor(actor: Actor): NavSection[] {
         { label: "Leads", href: "/manage/clients?status=LEAD" },
         { label: "Active clients", href: "/manage/clients?status=ACTIVE" },
         { label: "Inactive", href: "/manage/clients?status=INACTIVE" },
-        can("clients.create") && { label: "Client mode", href: "/client/onboard", fullLoad: true },
+        can("clients.create") && { label: "Client mode", href: "/client", fullLoad: true },
       ),
     },
     docsAny && {
@@ -155,11 +155,11 @@ export function navFor(actor: Actor): NavSection[] {
       label: "People",
       icon: "people",
       href: "/manage/people",
-      soon: true,
       children: leaves(
-        { label: "Directory", href: "/manage/people", soon: true },
-        can("employees.manage") && { label: "Invitations", href: "/manage/people/invites", soon: true },
-        can("employees.compensation.view") && { label: "Compensation", href: "/manage/people/compensation", soon: true },
+        { label: "Directory", href: "/manage/people" },
+        can("employees.manage") && { label: "Invitations", href: "/manage/people/invites" },
+        can("employees.compensation.view") && { label: "Salaries", href: "/manage/people/compensation" },
+        { label: "Departments and titles", href: "/manage/people/org" },
       ),
     },
     (can("access.assign") || can("access.roles.manage")) && {

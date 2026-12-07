@@ -6,7 +6,7 @@ import { authClient } from "@/platform/auth/client";
 import { Button } from "@/platform/ui/button";
 import { Input } from "@/platform/ui/input";
 
-export function LoginForm({ next }: { next: string }) {
+export function LoginForm({ next, email }: { next: string; email?: string }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -41,6 +41,7 @@ export function LoginForm({ next }: { next: string }) {
           type="email"
           autoComplete="username"
           placeholder="Email"
+          defaultValue={email}
           required
           aria-label="Email"
           className="h-12 rounded-none border-0 focus:ring-0"

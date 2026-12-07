@@ -9,6 +9,7 @@ import { AppError, NotFoundError } from "@/platform/errors";
 import { appUrl, hashToken, newToken } from "@/platform/lib/tokens";
 import { dateOnly } from "@/platform/lib/dates";
 import { isCurrencyCode, parseMoney } from "@/platform/money";
+import { reqStr } from "@/platform/lib/zod";
 import { acceptInviteInput, compensationInput, employeeInput, SENSITIVE_EMPLOYEE_FIELDS, type EmployeeInput } from "./schema";
 
 const INVITE_DAYS = 7;
@@ -158,5 +159,58 @@ export async function setSignInEnabled(actor: Actor, employeeId: string, enabled
     await tx.user.update({ where: { id: e.userId! }, data: { disabledAt: enabled ? null : new Date() } });
     if (!enabled) await tx.session.deleteMany({ where: { userId: e.userId! } });
     await audit(tx, actor.userId, { action: enabled ? "user.enable" : "user.disable", entity: "user", entityId: e.userId, summary: `${enabled ? "Turned on" : "Turned off"} sign-in for ${e.fullName}` });
+  });
+}
+
+export async function revokeInvitation(actor: Actor, invitationId: string) {
+  actor.require("employees.manage");
+  const inv = await db.invitation.findUnique({ where: { id: invitationId }, include: { employee: { select: { fullName: true } } } });
+  if (!inv) throw new NotFoundError("Invitation");
+  if (inv.acceptedAt) throw new AppError("This invitation was already used to create an account.", "CONFLICT");
+  if (inv.revokedAt) return;
+  await db.$transaction(async (tx) => {
+    await tx.invitation.update({ where: { id: invitationId }, data: { revokedAt: new Date() } });
+    await audit(tx, actor.userId, { action: "employee.invite.revoke", entity: "employee", entityId: inv.employeeId, summary: `Cancelled the invitation for ${inv.employee.fullName}` });
+  });
+}
+
+const orgName = (label: string) => reqStr(label, 80);
+
+/** Departments and job titles are small lists kept in People; archived ones stay on past records. */
+export async function createOrgItem(actor: Actor, kind: "department" | "designation", raw: unknown) {
+  actor.require("employees.manage");
+  const name = orgName(kind === "department" ? "Department" : "Job title").parse(raw);
+  const existing = kind === "department" ? await db.department.findUnique({ where: { name } }) : await db.designation.findUnique({ where: { name } });
+  if (existing && !existing.archived) throw new AppError(`“${name}” already exists.`, "CONFLICT", { name: "Already exists." });
+  return db.$transaction(async (tx) => {
+    const row = existing
+      ? kind === "department"
+        ? await tx.department.update({ where: { id: existing.id }, data: { archived: false } })
+        : await tx.designation.update({ where: { id: existing.id }, data: { archived: false } })
+      : kind === "department"
+        ? await tx.department.create({ data: { name } })
+        : await tx.designation.create({ data: { name } });
+    await audit(tx, actor.userId, { action: `${kind}.create`, entity: kind, entityId: row.id, summary: `Added ${kind === "department" ? "department" : "job title"} ${name}` });
+    return { id: row.id, name: row.name };
+  });
+}
+
+export async function renameOrgItem(actor: Actor, kind: "department" | "designation", id: string, raw: unknown) {
+  actor.require("employees.manage");
+  const name = orgName(kind === "department" ? "Department" : "Job title").parse(raw);
+  const clash = kind === "department" ? await db.department.findUnique({ where: { name } }) : await db.designation.findUnique({ where: { name } });
+  if (clash && clash.id !== id) throw new AppError(`“${name}” already exists.`, "CONFLICT", { name: "Already exists." });
+  await db.$transaction(async (tx) => {
+    if (kind === "department") await tx.department.update({ where: { id }, data: { name } });
+    else await tx.designation.update({ where: { id }, data: { name } });
+    await audit(tx, actor.userId, { action: `${kind}.rename`, entity: kind, entityId: id, summary: `Renamed to ${name}` });
+  });
+}
+
+export async function setOrgItemArchived(actor: Actor, kind: "department" | "designation", id: string, archived: boolean) {
+  actor.require("employees.manage");
+  await db.$transaction(async (tx) => {
+    const row = kind === "department" ? await tx.department.update({ where: { id }, data: { archived } }) : await tx.designation.update({ where: { id }, data: { archived } });
+    await audit(tx, actor.userId, { action: `${kind}.${archived ? "archive" : "restore"}`, entity: kind, entityId: id, summary: `${archived ? "Archived" : "Restored"} ${row.name}` });
   });
 }
