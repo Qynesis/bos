@@ -51,7 +51,7 @@ export function LedgerTable({ rows, compact = false }: { rows: LedgerTableRow[];
       <THead>
         <tr>
           <th className="w-16">#</th>
-          <th className="hidden sm:table-cell">Date</th>
+          <th className={cn("hidden", !compact && "sm:table-cell")}>Date</th>
           <th>Description</th>
           {!compact && <th className="hidden lg:table-cell">Category</th>}
           {!compact && <th className="hidden xl:table-cell">Kind</th>}
@@ -68,11 +68,11 @@ export function LedgerTable({ rows, compact = false }: { rows: LedgerTableRow[];
                   #{r.entryNo}
                 </Link>
               </td>
-              <td className="hidden whitespace-nowrap text-fg-2 sm:table-cell">{shortDate(r.occurredOn)}</td>
-              <td className="max-w-[28rem] min-w-[12rem]">
+              <td className={cn("hidden whitespace-nowrap text-fg-2", !compact && "sm:table-cell")}>{shortDate(r.occurredOn)}</td>
+              <td className={cn("max-w-[28rem]", compact ? "min-w-[10rem]" : "min-w-[12rem]")}>
                 <span className={cn("block truncate font-medium", r.reversedBy && "line-through decoration-fg-3")}>{r.description}</span>
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-subhead text-fg-2">
-                  <span className="sm:hidden">{shortDate(r.occurredOn)}</span>
+                  <span className={cn(!compact && "sm:hidden")}>{shortDate(r.occurredOn)}</span>
                   <span className={cn(!compact && "lg:hidden")}>{r.category}</span>
                   {links.length > 0 && <span className="truncate">{links.join(" · ")}</span>}
                   {r.reversedBy && <Badge tone="warning">Reversed by #{r.reversedBy}</Badge>}

@@ -29,6 +29,10 @@ import { listDocuments, studioOptions, templateOptions } from "@/modules/documen
 import { DocumentTable } from "@/modules/documents/components/document-table";
 import { NewDocumentButton } from "@/modules/documents/components/new-document";
 import { createDocumentAction } from "../../documents/actions";
+import { ledgerOptions, projectFinanceDetail } from "@/modules/finance/queries";
+import { ProjectFinancePanel } from "@/modules/finance/components/project-finance";
+import { addBudgetAction, addStaffAllocationAction, recordEntryAction, recordPayoutAction } from "../../finance/actions";
+import { todayISO } from "@/platform/lib/dates";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const actor = await requireActor();
@@ -36,7 +40,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: p ? `${p.name} · ${p.code}` : "Project" };
 }
 
-const TABS = ["overview", "requirements", "team", "tickets", "documents", "activity"] as const;
+const TABS = ["overview", "requirements", "team", "tickets", "documents", "finance", "activity"] as const;
 type Tab = (typeof TABS)[number];
 
 export default async function ProjectPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
@@ -45,7 +49,8 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   const p = await getProject(actor, id);
   if (!p) notFound();
   const sp = await searchParams;
-  const tab: Tab = (TABS as readonly string[]).includes(sp.tab ?? "") ? (sp.tab as Tab) : "overview";
+  const requested: Tab = (TABS as readonly string[]).includes(sp.tab ?? "") ? (sp.tab as Tab) : "overview";
+  const tab: Tab = requested === "finance" && !p.canSeeMoney ? "overview" : requested;
   const canEdit = actor.can("projects.update", id);
   const canManageTeam = actor.can("projects.members.manage", id);
   const done = p.status === "DELIVERED" || p.status === "CLOSED" || p.status === "CANCELLED";
@@ -75,6 +80,10 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   const canDocs = actor.can("documents.view", id);
   const [docs, docOpts, docTemplates] =
     tab === "documents" && canDocs ? await Promise.all([listDocuments(actor, { projectId: id, status: "all" }), studioOptions(actor), templateOptions()]) : [[], null, []];
+  const canBudget = actor.can("finance.budget.manage", id);
+  const canRecordMoney = actor.can("finance.entry.create");
+  const [finance, finOptions] =
+    tab === "finance" ? await Promise.all([projectFinanceDetail(id), canBudget || canRecordMoney ? ledgerOptions() : Promise.resolve(null)]) : [null, null];
   const newDoc = (kind: "QUOTATION" | "INVOICE", variant?: "secondary") =>
     docOpts && actor.can(kind === "QUOTATION" ? "documents.quote.create" : "documents.invoice.create", id) ? (
       <NewDocumentButton
@@ -156,6 +165,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
           { value: "team", label: "Team", count: p.members.length, href: `${base}?tab=team` },
           { value: "tickets", label: "Tickets", count: p._count.tickets, href: `${base}?tab=tickets` },
           ...(canDocs ? [{ value: "documents", label: "Quotes & invoices", href: `${base}?tab=documents` }] : []),
+          ...(p.canSeeMoney ? [{ value: "finance", label: "Finance", href: `${base}?tab=finance` }] : []),
           { value: "activity", label: "Activity", href: `${base}?tab=activity` },
         ]}
       />
@@ -328,6 +338,18 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
             </>
           )}
         </div>
+      )}
+
+      {tab === "finance" && finance && (
+        <ProjectFinancePanel
+          data={finance}
+          projectId={id}
+          projectName={p.name}
+          today={todayISO()}
+          can={{ budget: canBudget, record: canRecordMoney }}
+          options={finOptions}
+          actions={{ budget: addBudgetAction.bind(null, id), staff: addStaffAllocationAction.bind(null, id), payout: recordPayoutAction, entry: recordEntryAction }}
+        />
       )}
 
       {tab === "documents" && canDocs && (

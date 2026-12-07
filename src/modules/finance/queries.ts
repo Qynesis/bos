@@ -433,9 +433,13 @@ export async function projectFinanceDetail(projectId: string) {
     }
   }
 
+  // Spending in a category without its own budget draws on the whole-project budget.
+  const whole = lines.get("all");
+  if (whole) for (const l of lines.values()) if (l !== whole && l.budget === 0) whole.spent += l.spent;
+
   return {
     money,
-    budgetLines: [...lines.values()].sort((a, b) => (a.categoryId === null ? -1 : b.categoryId === null ? 1 : b.budget - a.budget)),
+    budgetLines: [...lines.values()].filter((l) => l.budget !== 0 || l.spent !== 0).sort((a, b) => (a.categoryId === null ? -1 : b.categoryId === null ? 1 : b.budget - a.budget)),
     staff: [...people.values()].sort((a, b) => a.name.localeCompare(b.name)),
     history: [
       ...budgetRows.map((b) => ({ id: b.id, type: "budget" as const, label: b.category?.name ?? "Whole project", amountMinor: Number(b.amountMinor), currency: b.currency, reason: b.reason, by: userName.get(b.createdById) ?? "Unknown", at: b.createdAt })),
