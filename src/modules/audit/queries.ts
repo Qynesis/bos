@@ -11,6 +11,7 @@ export const AUDIT_AREAS = {
   clients: { label: "Clients", entities: ["client", "intake", "intake_link"] },
   projects: { label: "Projects", entities: ["project"] },
   tickets: { label: "Tickets", entities: ["ticket", "ticket_route"] },
+  reports: { label: "Daily reports", entities: ["daily_report"] },
   documents: { label: "Quotations and invoices", entities: ["document", "doc_template", "signatory", "brand_asset"] },
   finance: { label: "Finance", entities: ["ledger_entry", "ledger_category"] },
   messages: { label: "Messages", entities: ["channel", "message"] },

@@ -299,17 +299,32 @@ function NavList({ sections, onNavigate, autoFocusFilter }: { sections: NavSecti
   );
 }
 
-/** Items that stay under the scrolling list (Settings), above the profile menu. */
+/** Items that stay under the scrolling list (Settings), above the profile menu. Their pages expand in place. */
 function PinnedNav({ sections, onNavigate }: { sections: NavSection[]; onNavigate?: () => void }) {
   const pathname = usePathname();
   const items: NavModule[] = sections.find((x) => x.key === PINNED)?.items ?? [];
+  const within = (m: NavModule) => [m.href, ...(m.paths ?? [])].some((h) => pathname === h || pathname.startsWith(`${h}/`));
+  const [openKey, setOpenKey] = useState<string | null>(() => items.find(within)?.key ?? null);
+  const [followed, setFollowed] = useState(pathname);
+  if (followed !== pathname) {
+    setFollowed(pathname);
+    const hit = items.find(within);
+    if (hit) setOpenKey(hit.key);
+  }
   if (!items.length) return null;
   return (
     <ul className="flex flex-col gap-0.5 border-t border-separator pb-1 pt-2">
       {items.map((m) => {
         const Icon = icons[m.icon] ?? Briefcase;
-        const on = pathname === m.href || pathname.startsWith(`${m.href}/`);
-        const cls = cn("flex h-9 items-center gap-3 rounded-full px-3 text-[15px] transition-colors", m.soon ? "text-fg-3" : on ? "font-bold text-fg" : "text-fg hover:bg-press");
+        const kids = m.soon ? [] : (m.children ?? []);
+        const on = within(m);
+        const open = kids.length > 0 && openKey === m.key;
+        const toggleId = `pinned-${m.key}`;
+        const cls = cn(
+          "flex h-9 min-w-0 flex-1 items-center gap-3 rounded-full pl-3 text-[15px] transition-colors",
+          kids.length ? "pr-1" : "pr-3",
+          m.soon ? "text-fg-3" : on ? "font-bold text-fg" : "text-fg hover:bg-press",
+        );
         const body = (
           <>
             <Icon className={cn("size-[22px] shrink-0", on ? "stroke-[2.4]" : "stroke-[1.8]")} />
@@ -319,15 +334,56 @@ function PinnedNav({ sections, onNavigate }: { sections: NavSection[]; onNavigat
         );
         return (
           <li key={m.key}>
-            {m.soon ? (
-              <span className={cls} aria-disabled title="Coming soon">
-                {body}
-              </span>
-            ) : (
-              <Link href={m.href} onClick={onNavigate} aria-current={on ? "page" : undefined} className={cls}>
-                {body}
-              </Link>
+            {open && (
+              <ul id={toggleId} className="relative mb-0.5 ml-[22px] flex max-h-[40vh] flex-col gap-px overflow-y-auto border-l border-separator pl-3">
+                {kids.map((l) => {
+                  const here = pathname === l.href.split("?")[0];
+                  return (
+                    <li key={l.href}>
+                      <Link
+                        href={l.href}
+                        onClick={onNavigate}
+                        aria-current={here ? "page" : undefined}
+                        className={cn("flex h-[30px] items-center rounded-full px-3 text-[14px] transition-colors", here ? "bg-press font-semibold text-fg" : "text-fg-2 hover:bg-press hover:text-fg")}
+                      >
+                        <span className="flex-1 truncate">{l.label}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
+            <div className="flex items-center">
+              {m.soon ? (
+                <span className={cls} aria-disabled title="Coming soon">
+                  {body}
+                </span>
+              ) : (
+                <Link
+                  href={m.href}
+                  onClick={() => {
+                    if (kids.length) setOpenKey(m.key);
+                    onNavigate?.();
+                  }}
+                  aria-current={on && !kids.some((l) => pathname === l.href.split("?")[0]) ? "page" : undefined}
+                  className={cls}
+                >
+                  {body}
+                </Link>
+              )}
+              {kids.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setOpenKey(open ? null : m.key)}
+                  aria-expanded={open}
+                  aria-controls={toggleId}
+                  aria-label={`${open ? "Hide" : "Show"} ${m.label} pages`}
+                  className="ml-0.5 grid size-8 shrink-0 place-items-center rounded-full text-fg-3 hover:bg-press hover:text-fg"
+                >
+                  <ChevronRight className={cn("size-4 transition-transform duration-150", open ? "rotate-90" : "-rotate-90")} />
+                </button>
+              )}
+            </div>
           </li>
         );
       })}

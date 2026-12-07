@@ -56,6 +56,23 @@ services:
     pids_limit: 256
     networks: [bos]
 
+  # Calls the app's periodic work (outbox safety net, daily report reminders) every 5 minutes.
+  cron:
+    <<: *logging
+    image: alpine:3.22
+    restart: unless-stopped
+    depends_on: [app]
+    env_file: [.env]
+    command:
+      - sh
+      - -c
+      - 'while true; do wget -q -O - --header "Authorization: Bearer $$CRON_SECRET" http://app:3200/api/cron/tick || true; echo; sleep 300; done'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 32m
+    networks: [bos]
+
   migrate:
     <<: [*app-env, *logging]
     image: ${BOS_TOOLS_IMAGE:-qynesis-bos-tools:local}

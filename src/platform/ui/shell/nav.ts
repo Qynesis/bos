@@ -116,11 +116,10 @@ export function navFor(actor: Actor): NavSection[] {
       key: "reports",
       label: "Daily reports",
       icon: "reports",
-      href: "/manage/reports",
-      soon: true,
+      href: can("reports.daily.submit") ? "/manage/reports" : "/manage/reports/team",
       children: leaves(
-        can("reports.daily.submit") && { label: "My report", href: "/manage/reports", soon: true },
-        can("reports.daily.view_team") && { label: "Team reports", href: "/manage/reports/team", soon: true },
+        can("reports.daily.submit") && { label: "My report", href: "/manage/reports" },
+        can("reports.daily.view_team") && { label: "Team reports", href: "/manage/reports/team" },
       ),
     },
   );
