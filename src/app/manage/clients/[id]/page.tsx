@@ -51,8 +51,8 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
         <>
           {actor.can("clients.create") && (
             <Button asChild size="sm" variant="secondary">
-              <a href={`/client/onboard?client=${c.id}`}>
-                <Presentation /> Client mode
+              <a href={`/client?client=${c.id}`}>
+                <Presentation /> Show to client
               </a>
             </Button>
           )}

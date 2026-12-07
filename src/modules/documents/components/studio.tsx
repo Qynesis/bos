@@ -32,6 +32,7 @@ import {
   Share2,
   Trash2,
   XCircle,
+  Presentation,
 } from "lucide-react";
 import type { ActionResult } from "@/platform/action";
 import { Button } from "@/platform/ui/button";
@@ -330,7 +331,7 @@ export function Studio({
           <div className="min-w-0">
             <input
               value={title}
-              disabled={locked}
+              disabled={locked || clientMode}
               onChange={(e) => {
                 setTitleState(e.target.value);
                 schedule({ title: e.target.value });
@@ -393,6 +394,16 @@ export function Studio({
                 </Button>
               </MenuTrigger>
               <MenuContent align="end">
+                {doc.kind !== "RECEIPT" && doc.status !== "VOID" && (
+                  <>
+                    {/* Full page load: client mode locks this browser until the staff password is entered. */}
+                    {/* eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load is required to enter client mode */}
+                    <MenuItem onSelect={() => void flush().then(() => window.location.assign(`/client/documents/${doc.id}`))}>
+                      <Presentation /> Show to client
+                    </MenuItem>
+                    <MenuSeparator />
+                  </>
+                )}
                 {doc.kind === "QUOTATION" && doc.status === "ISSUED" && perms.issue && (
                   <ConfirmAction
                     title={`Mark ${doc.number} as accepted?`}

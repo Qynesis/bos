@@ -235,3 +235,54 @@ export type StudioOptions = Awaited<ReturnType<typeof studioOptions>>;
 export async function templateOptions(kind?: DocumentKind) {
   return db.docTemplate.findMany({ where: { archived: false, ...(kind ? { kind } : {}) }, orderBy: [{ isDefault: "desc" }, { name: "asc" }], select: { id: true, kind: true, name: true, isDefault: true } });
 }
+
+// ───────── client mode (shown on a staff device in front of the client) ─────────
+
+/**
+ * The studio document with everything internal removed on the server: costs and margins, internal notes, payments,
+ * share links, who issued it, related documents and the internal document name. Never send getStudioDocument's
+ * result to a /client page.
+ */
+export async function getClientStudioDocument(actor: Actor, id: string): Promise<StudioDocument | null> {
+  const d = await getStudioDocument(actor, id);
+  if (!d || d.status === "VOID") return null;
+  return {
+    ...d,
+    title: `${kindLabel[d.kind]}${d.model.clientName ? ` for ${d.model.clientName}` : ""}`,
+    client: d.client ? { id: d.client.id, name: d.client.name, email: null, phone: null, whatsapp: null } : null,
+    project: d.project ? { id: d.project.id, name: d.project.name, code: "" } : null,
+    source: null,
+    derived: [],
+    issues: d.issues.map((i) => ({ ...i, issuedBy: "" })),
+    shareLinks: [],
+    payments: [],
+    receivedMinor: 0,
+    voidReason: null,
+    internal: null,
+  };
+}
+
+/** Studio pickers for client mode: only this document's client and project, never the client list. */
+export async function clientStudioOptions(actor: Actor, doc: StudioDocument) {
+  const o = await studioOptions(actor);
+  return {
+    ...o,
+    clients: o.clients.filter((c) => c.id === doc.clientId),
+    projects: o.projects.filter((p) => p.id === doc.projectId),
+    canManageSignatures: false,
+  };
+}
+
+/** One client's own quotations and invoices for the client-mode hub (client-facing columns only). */
+export async function clientModeDocuments(actor: Actor, clientId: string) {
+  const rows = await db.document.findMany({
+    where: { AND: [documentVisibility(actor), { clientId, status: { not: "VOID" }, kind: { in: ["QUOTATION", "INVOICE"] } }] },
+    orderBy: { updatedAt: "desc" },
+    take: 50,
+    select: { id: true, kind: true, number: true, status: true, currency: true, totalMinor: true, model: true, updatedAt: true },
+  });
+  return rows.map((r) => {
+    const m = r.model as { projectName?: string; date?: string };
+    return { id: r.id, kind: r.kind, number: r.number, status: r.status, currency: r.currency, totalMinor: Number(r.totalMinor), projectName: m.projectName ?? "", date: m.date ?? r.updatedAt.toISOString().slice(0, 10) };
+  });
+}

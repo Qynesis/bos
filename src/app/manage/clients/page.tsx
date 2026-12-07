@@ -37,7 +37,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
           {canCreate && (
             <Button asChild size="sm" variant="secondary">
               {/* Full page load: client mode locks this browser until the staff password is entered. */}
-              <a href="/client/onboard">
+              <a href="/client">
                 <Presentation /> Client mode
               </a>
             </Button>

@@ -31,6 +31,10 @@ export async function proxy(request: NextRequest) {
     return res;
   }
 
+  // The client-mode editor's own APIs: they return only client-facing PDFs, Word files and brand images, and still
+  // check the signed-in staff member's permissions.
+  if (KIOSK_SAFE_API.some((r) => r.test(pathname))) return NextResponse.next();
+
   if (pathname.startsWith("/api/")) {
     return NextResponse.json({ error: "Client mode is on. Unlock with your password to continue." }, { status: 423 });
   }
@@ -39,6 +43,8 @@ export async function proxy(request: NextRequest) {
   url.search = `?next=${encodeURIComponent(pathname + search)}`;
   return NextResponse.redirect(url);
 }
+
+const KIOSK_SAFE_API = [/^\/api\/documents\/[0-9a-f-]{36}\/(preview|file)$/i, /^\/api\/assets\/[0-9a-f-]{36}$/i];
 
 function isPrefetch(request: NextRequest) {
   const h = request.headers;
