@@ -10,6 +10,8 @@ export const EMAIL_TYPES = {
   "ticket.assigned": "A ticket is assigned to me",
   "ticket.updated": "Updates on tickets I'm involved in",
   "project.member": "I'm added to a project",
+  "milestone.update": "Milestone updates on my projects",
+  "announcement": "Announcements",
   "message.mention": "Someone mentions me in a message",
   "document.issued": "A quotation or invoice is issued",
   "report.reminder": "Daily report reminder",
@@ -23,6 +25,8 @@ type Input = {
   url?: string;
   email?: boolean;
   exclude?: string | null;
+  /** Email even if the person turned this type off (announcements that ask for a "Got it"). */
+  forceEmail?: boolean;
   /** Usually the outbox event id: makes the call idempotent per user. */
   dedupeKey?: string;
 };
@@ -54,7 +58,7 @@ export async function notify(userIds: (string | null | undefined)[], input: Inpu
     });
     if (!emailable) return [];
     const inserted = new Set(created.map((c) => c.userId));
-    const to = fresh.filter((u) => inserted.has(u.id) && ((u.preferences ?? {}) as { email?: Record<string, boolean> }).email?.[input.type] !== false);
+    const to = fresh.filter((u) => inserted.has(u.id) && (input.forceEmail || ((u.preferences ?? {}) as { email?: Record<string, boolean> }).email?.[input.type] !== false));
     for (const u of to) {
       await queueMail(tx, {
         to: u.email,

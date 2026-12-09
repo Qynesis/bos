@@ -1,6 +1,6 @@
 import type { Actor } from "@/platform/auth/actor";
 
-export type BadgeKey = "messages" | "notifications" | "approvals";
+export type BadgeKey = "messages" | "notifications" | "approvals" | "announcements";
 
 /** A view inside a module: usually the module's list with filters in the query string. */
 export type NavLeaf = {
@@ -46,6 +46,7 @@ export function navFor(actor: Actor): NavSection[] {
   const workspace = modules(
     { key: "home", label: "Home", icon: "home", href: "/manage" },
     can("messages.use") && { key: "messages", label: "Messages", icon: "messages", href: "/manage/messages", badgeKey: "messages" },
+    { key: "announcements", label: "Announcements", icon: "announcements", href: "/manage/announcements", badgeKey: "announcements", paths: ["/manage/announcements"] },
   );
 
   const docsAny = anywhere("documents.view") || anywhere("documents.quote.create") || anywhere("documents.invoice.create");

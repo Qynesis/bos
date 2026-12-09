@@ -261,6 +261,7 @@ export function Conversation({
         body,
         at: res.data.createdAt,
         editedAt: null,
+        notice: null,
         deleted: false,
         replyTo: reply ? { id: reply.id, author: reply.author, body: reply.body.slice(0, 200), deleted: reply.deleted } : null,
       };
@@ -320,7 +321,7 @@ export function Conversation({
         </div>,
       );
     const grouped =
-      !!prev && !newDay && prev.authorId === m.authorId && !m.replyTo && m.id !== firstUnreadId && new Date(m.at).getTime() - new Date(prev.at).getTime() < 5 * 60_000;
+      !!prev && !newDay && !prev.notice && !m.notice && prev.authorId === m.authorId && !m.replyTo && m.id !== firstUnreadId && new Date(m.at).getTime() - new Date(prev.at).getTime() < 5 * 60_000;
     rows.push(
       <MessageRow
         key={m.id}

@@ -4,6 +4,9 @@ import { on } from "@/platform/events/outbox";
 import { actionEmail, deliverMail } from "@/platform/mail";
 import { usersWithPermission } from "@/modules/access/queries";
 import { notify } from "./notify";
+import { daysUntil, shortDate } from "@/platform/lib/dates";
+import { generalChannelId, postNotice, type Notice } from "@/modules/messaging/notices";
+import { audienceUserIds } from "@/modules/announcements/service";
 
 // Sends one queued email; a refusal throws so the outbox retries with back-off.
 on("mail.send", async (p) => {
@@ -143,4 +146,102 @@ on("message.posted", async ({ messageId, mentions }, { eventId }) => {
     exclude: m.authorId,
     dedupeKey: eventId,
   });
+});
+
+// ── Milestones (broadcast to the project's team and its formal channel) ──────
+
+/** Someone allowed to stand in as the author of an automatic channel post (shown as "BOS"). */
+async function standInAuthor(candidates: (string | null | undefined)[]) {
+  for (const id of candidates) if (id && (await db.user.count({ where: { id } }))) return id;
+  const ceo = await db.user.findFirst({ where: { roleAssignments: { some: { role: { key: "ceo" } } } }, orderBy: { createdAt: "asc" }, select: { id: true } });
+  return ceo?.id ?? null;
+}
+
+on("milestone.changed", async ({ milestoneId, change, byUserId, note, from, to }, { eventId }) => {
+  const m = await db.projectMilestone.findUnique({
+    where: { id: milestoneId },
+    include: {
+      project: { select: { id: true, code: true, name: true, createdById: true, channel: { select: { id: true, archivedAt: true } }, members: { where: { removedAt: null }, select: { employee: { select: { userId: true } } } } } },
+      owner: { select: { userId: true, fullName: true } },
+    },
+  });
+  if (!m) return;
+  const url = `/manage/projects/${m.projectId}/milestones/${m.id}`;
+  const who = byUserId ? ((await db.user.findUnique({ where: { id: byUserId }, select: { name: true } }))?.name ?? "Someone") : null;
+  const name = `“${m.title}”`;
+
+  if (change === "owner_set") {
+    if (!m.owner?.userId) return;
+    await notify([m.owner.userId], {
+      type: "milestone.update",
+      title: `You own the milestone ${name}`,
+      body: `${who ?? "A project lead"} made you responsible for it on ${m.project.name}${m.dueOn ? `. Due ${shortDate(m.dueOn)}` : ""}.`,
+      url,
+      exclude: byUserId,
+      dedupeKey: eventId,
+    });
+    return;
+  }
+
+  const [open, done] = await Promise.all([
+    db.ticket.count({ where: { milestoneId, status: { in: ["OPEN", "APPROVED", "IN_PROGRESS", "IN_REVIEW"] } } }),
+    db.ticket.count({ where: { milestoneId, status: "DONE" } }),
+  ]);
+  const left = open ? `${open} open ticket${open === 1 ? "" : "s"} left` : done ? "All its tickets are done" : null;
+  const by = who ? ` by ${who}` : "";
+  const msg: Record<Exclude<typeof change, "owner_set">, { title: string; text: string | null; tone: Notice["tone"]; email: boolean }> = {
+    started: { title: `${name} has started`, text: [m.dueOn ? `Due ${shortDate(m.dueOn)}` : null, m.goal].filter(Boolean).join(". ") || null, tone: "accent", email: false },
+    due_soon: { title: `${name} is due ${dueWords(to)}`, text: left, tone: "warning", email: true },
+    overdue: { title: `${name} is overdue`, text: [`It was due ${shortDate(to ?? m.dueOn)}`, left].filter(Boolean).join(". "), tone: "danger", email: true },
+    rescheduled: { title: `${name} moved to ${shortDate(to)}`, text: `Was ${shortDate(from)}${by}${note ? `: ${note}` : ""}`, tone: (to ?? "") > (from ?? "") ? "warning" : "accent", email: true },
+    at_risk: { title: `${name} is at risk`, text: `${note ?? ""}${who ? ` (flagged by ${who})` : ""}`.trim() || null, tone: "warning", email: true },
+    back_on_track: { title: `${name} is back on track`, text: note, tone: "success", email: false },
+    done: { title: `${name} is done`, text: [note, who ? `Closed by ${who}` : null].filter(Boolean).join(". ") || null, tone: "success", email: true },
+    cancelled: { title: `${name} was cancelled`, text: `${note ?? ""}${by ? ` (${by.trim()})` : ""}`.trim() || null, tone: "neutral", email: true },
+    reopened: { title: `${name} was reopened`, text: `${note ?? ""}${by ? ` (${by.trim()})` : ""}`.trim() || null, tone: "accent", email: false },
+  };
+  const c = msg[change];
+  await notify([...m.project.members.map((x) => x.employee.userId), m.owner?.userId], {
+    type: "milestone.update",
+    title: `${m.project.code}: ${c.title}`,
+    body: c.text ?? undefined,
+    url,
+    email: c.email,
+    exclude: byUserId,
+    dedupeKey: eventId,
+  });
+  if (m.project.channel && !m.project.channel.archivedAt) {
+    const author = await standInAuthor([byUserId, m.createdById, m.project.createdById]);
+    if (author) await postNotice(m.project.channel.id, author, { type: "milestone", title: c.title, text: c.text, url, tone: c.tone, auto: !byUserId }, eventId);
+  }
+});
+
+function dueWords(iso: string | null) {
+  if (!iso) return "soon";
+  const d = daysUntil(iso) ?? 0;
+  return d <= 0 ? "today" : d === 1 ? "tomorrow" : `in ${d} days`;
+}
+
+// ── Announcements ──────────────────────────────────────────────────────────
+
+on("announcement.posted", async ({ announcementId }, { eventId }) => {
+  const a = await db.announcement.findUnique({
+    where: { id: announcementId },
+    include: { author: { select: { name: true } }, project: { select: { channel: { select: { id: true, archivedAt: true } } } } },
+  });
+  if (!a || a.withdrawnAt) return;
+  const url = `/manage/announcements/${a.id}`;
+  const people = await audienceUserIds({ audience: a.audience, departmentId: a.departmentId, projectId: a.projectId });
+  const excerpt = a.body.length > 280 ? `${a.body.slice(0, 280).trimEnd()}…` : a.body;
+  await notify(people, {
+    type: "announcement",
+    title: `${a.author.name}: ${a.title}`,
+    body: `${excerpt}${a.requireAck ? "\n\nPlease open it and tap “Got it” to confirm you've read it." : ""}`,
+    url,
+    exclude: a.authorId,
+    forceEmail: a.requireAck,
+    dedupeKey: eventId,
+  });
+  const channelId = a.audience === "EVERYONE" ? await generalChannelId() : a.audience === "PROJECT" && a.project?.channel && !a.project.channel.archivedAt ? a.project.channel.id : null;
+  if (channelId) await postNotice(channelId, a.authorId, { type: "announcement", title: a.title, text: excerpt, url, tone: "accent" }, eventId);
 });

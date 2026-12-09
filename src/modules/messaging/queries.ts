@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "@/platform/db";
 import type { Actor } from "@/platform/auth/actor";
 import { channelAccess, channelWhere } from "./access";
+import type { Notice } from "./notices";
 
 export type ChannelSummary = {
   id: string;
@@ -30,7 +31,7 @@ export async function listChannels(actor: Actor): Promise<ChannelSummary[]> {
       archivedAt: true,
       updatedAt: true,
       project: { select: { code: true } },
-      messages: { orderBy: { createdAt: "desc" }, take: 1, select: { body: true, createdAt: true, deletedAt: true, author: { select: { name: true } } } },
+      messages: { orderBy: { createdAt: "desc" }, take: 1, select: { body: true, createdAt: true, deletedAt: true, notice: true, author: { select: { name: true } } } },
     },
   });
   if (!channels.length) return [];
@@ -55,7 +56,7 @@ export async function listChannels(actor: Actor): Promise<ChannelSummary[]> {
         archived: Boolean(c.archivedAt),
         projectCode: c.project?.code ?? null,
         unread: c.archivedAt ? 0 : (unread.get(c.id) ?? 0),
-        last: m ? { author: m.author.name, body: m.deletedAt ? "" : m.body.slice(0, 160), at: m.createdAt.toISOString(), deleted: Boolean(m.deletedAt) } : null,
+        last: m ? { author: (m.notice as Notice | null)?.auto ? "BOS" : m.author.name, body: m.deletedAt ? "" : m.body.slice(0, 160), at: m.createdAt.toISOString(), deleted: Boolean(m.deletedAt) } : null,
         sortAt: (m?.createdAt ?? c.updatedAt).getTime(),
       };
     })
@@ -72,6 +73,8 @@ export type MessageDTO = {
   editedAt: string | null;
   deleted: boolean;
   replyTo: { id: string; author: string; body: string; deleted: boolean } | null;
+  /** Automatic post (milestone update, announcement), shown as a card. */
+  notice: Notice | null;
 };
 
 const messageSelect = {
@@ -81,6 +84,7 @@ const messageSelect = {
   createdAt: true,
   editedAt: true,
   deletedAt: true,
+  notice: true,
   author: { select: { name: true } },
   replyTo: { select: { id: true, body: true, deletedAt: true, author: { select: { name: true } } } },
 } as const;
@@ -92,6 +96,7 @@ type Row = {
   createdAt: Date;
   editedAt: Date | null;
   deletedAt: Date | null;
+  notice: unknown;
   author: { name: string };
   replyTo: { id: string; body: string; deletedAt: Date | null; author: { name: string } } | null;
 };
@@ -105,6 +110,7 @@ function toDTO(m: Row): MessageDTO {
     at: m.createdAt.toISOString(),
     editedAt: m.editedAt?.toISOString() ?? null,
     deleted: Boolean(m.deletedAt),
+    notice: (m.notice as Notice | null) ?? null,
     replyTo: m.replyTo ? { id: m.replyTo.id, author: m.replyTo.author.name, body: m.replyTo.deletedAt ? "" : m.replyTo.body.slice(0, 200), deleted: Boolean(m.replyTo.deletedAt) } : null,
   };
 }

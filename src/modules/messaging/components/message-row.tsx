@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { Copy, CornerUpLeft, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { ChevronRight, Copy, CornerUpLeft, Flag, Megaphone, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { Avatar } from "@/platform/ui/avatar";
 import { Button } from "@/platform/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/platform/ui/controls";
@@ -25,6 +26,42 @@ export function ReplyQuote({ r, onJump }: { r: NonNullable<MessageDTO["replyTo"]
         <span className="line-clamp-2 text-fg-2">{r.deleted ? <em>Message deleted</em> : r.body}</span>
       </span>
     </button>
+  );
+}
+
+const noticeTone = {
+  neutral: "text-fg-2",
+  accent: "text-accent",
+  success: "text-success",
+  warning: "text-[#b26f00] dark:text-warning",
+  danger: "text-danger",
+} as const;
+
+/** An automatic post (milestone update, announcement): a quiet card with a link, no reply/edit menu. */
+function NoticeRow({ m, highlighted }: { m: MessageDTO; highlighted: boolean }) {
+  const n = m.notice!;
+  const Icon = n.type === "announcement" ? Megaphone : Flag;
+  const time = new Date(m.at);
+  return (
+    <div id={`m-${m.id}`} className={cn("px-4 py-1.5 transition-colors duration-700 md:px-6", highlighted && "bg-warning-soft")}>
+      <Link
+        href={n.url}
+        className="group/n ml-[52px] flex max-w-2xl items-start gap-3 rounded-[12px] border border-separator bg-surface px-3.5 py-2.5 hover:bg-hover"
+      >
+        <Icon className={cn("mt-0.5 size-4 shrink-0", noticeTone[n.tone ?? "neutral"])} aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className="block text-body font-semibold text-fg">{n.title}</span>
+          {n.text && <span className="mt-0.5 block whitespace-pre-wrap text-subhead text-fg-2">{n.text}</span>}
+          <span className="mt-1 block text-footnote text-fg-3">
+            {n.auto ? "BOS" : m.author} ·{" "}
+            <time dateTime={m.at} title={fullFmt.format(time)}>
+              {timeFmt.format(time)}
+            </time>
+          </span>
+        </span>
+        <ChevronRight className="mt-0.5 size-4 shrink-0 text-fg-3 group-hover/n:text-fg-2" aria-hidden />
+      </Link>
+    </div>
   );
 }
 
@@ -64,6 +101,7 @@ export function MessageRow({
   onJump: (id: string) => void;
 }) {
   const [draft, setDraft] = useState(m.body);
+  if (m.notice && !m.deleted) return <NoticeRow m={m} highlighted={highlighted} />;
   const time = new Date(m.at);
   const canEdit = mine && !formal && !m.deleted;
   const canDelete = (mine || admin) && !formal && !m.deleted;

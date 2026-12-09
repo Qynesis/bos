@@ -14,6 +14,10 @@ import { projectOptions } from "@/modules/projects/queries";
 import { NewTicketButton } from "@/modules/work/components/ticket-forms";
 import { openTicketAction } from "./tickets/actions";
 import { Delivery, Finance, FocusTiles, MyWork, Sales, Team } from "@/modules/dashboard/components/sections";
+import { bannerAnnouncements } from "@/modules/announcements/queries";
+import { AnnouncementRow } from "@/modules/announcements/components/display";
+import { AckButton } from "@/modules/announcements/components/announcement-forms";
+import { acknowledgeAction } from "./announcements/actions";
 
 export const metadata: Metadata = { title: "Home" };
 
@@ -25,10 +29,11 @@ function greeting() {
 export default async function Home() {
   const actor = await requireActor();
   const canQuote = actor.can("documents.quote.create");
-  const [data, quote, projects] = await Promise.all([
+  const [data, quote, projects, news] = await Promise.all([
     dashboard(actor),
     canQuote ? Promise.all([studioOptions(actor), templateOptions("QUOTATION")]) : null,
     actor.canAnywhere("tickets.create") ? projectOptions(actor) : [],
+    bannerAnnouncements(actor),
   ]);
   const ticketProjects = projects.filter((p) => actor.can("tickets.create", p.id));
   const first = actor.name.split(" ")[0];
@@ -61,6 +66,20 @@ export default async function Home() {
     >
       <div className="space-y-10">
         <div className="space-y-6">
+          {news.length > 0 && (
+            <section aria-label="Announcements">
+              <div className="inset-rows overflow-hidden rounded-group border border-accent/30 bg-surface" style={{ ["--inset" as string]: "60px" }}>
+                {news.map((a) => (
+                  <AnnouncementRow
+                    key={a.id}
+                    a={a}
+                    compact
+                    action={a.requireAck && !a.acked ? <AckButton action={acknowledgeAction.bind(null, a.id)} /> : undefined}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
           <FocusTiles focus={data.focus} />
           <MyWork tickets={data.myTickets} deadlines={data.deadlines} />
         </div>

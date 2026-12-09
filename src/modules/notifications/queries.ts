@@ -1,16 +1,18 @@
 import "server-only";
+import { unreadAnnouncements } from "@/modules/announcements/queries";
 import { db } from "@/platform/db";
 import type { Actor } from "@/platform/auth/actor";
 import { visibleChannelIds } from "@/modules/messaging/access";
 
 /** Badge counts for the sidebar: unread notifications, unread messages, tickets waiting for my approval. */
 export async function shellCounts(actor: Actor) {
-  const [notifications, approvals, messages] = await Promise.all([
+  const [notifications, approvals, messages, announcements] = await Promise.all([
     db.notification.count({ where: { userId: actor.userId, readAt: null } }),
     countApprovals(actor),
     unreadMessages(actor),
+    unreadAnnouncements(actor),
   ]);
-  return { notifications, approvals, messages };
+  return { notifications, approvals, messages, announcements };
 }
 
 async function countApprovals(actor: Actor) {

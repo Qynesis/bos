@@ -15,6 +15,7 @@ import {
   Home,
   LogOut,
   Menu as MenuIcon,
+  Megaphone,
   MessageCircle,
   Monitor,
   Moon,
@@ -46,6 +47,7 @@ const icons: Record<string, React.ComponentType<{ className?: string }>> = {
   tickets: ClipboardList,
   reports: NotebookPen,
   messages: MessageCircle,
+  announcements: Megaphone,
   notifications: Bell,
   finance: Wallet,
   people: Users,
@@ -54,14 +56,14 @@ const icons: Record<string, React.ComponentType<{ className?: string }>> = {
   settings: Settings,
 };
 
-type Counts = { messages: number; notifications: number; approvals: number };
+type Counts = { messages: number; notifications: number; approvals: number; announcements: number };
 
 function useCounts() {
   return useQuery<Counts>({
     queryKey: ["shell-counts"],
     queryFn: async () => {
       const r = await fetch("/api/me/counts", { cache: "no-store" });
-      if (!r.ok) return { messages: 0, notifications: 0, approvals: 0 };
+      if (!r.ok) return { messages: 0, notifications: 0, approvals: 0, announcements: 0 };
       return r.json();
     },
     refetchInterval: () => (typeof document !== "undefined" && document.visibilityState === "visible" ? 15_000 : false),
