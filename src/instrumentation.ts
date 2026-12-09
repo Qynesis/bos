@@ -6,12 +6,18 @@ import type { Instrumentation } from "next";
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs" || process.env.NEXT_PHASE === "phase-production-build") return;
-  const { envSchema, configProblems } = await import("./platform/env-schema");
+  const { envSchema, configProblems, isLocalUrl, publicSecrets, PUBLIC_SECRET_MESSAGE } = await import("./platform/env-schema");
   const parsed = envSchema.safeParse(process.env);
   if (!parsed.success) {
     const keys = parsed.error.issues.map((i) => i.path.join(".")).join(", ");
     console.error(`[startup] Missing or invalid settings: ${keys}. Fix .env and restart.`);
     throw new Error(`Invalid settings: ${keys}`);
+  }
+  // A live deployment on the committed development secrets would let anyone with the code forge sessions.
+  const leaked = process.env.NODE_ENV === "production" && !isLocalUrl(process.env.APP_URL) ? publicSecrets(process.env) : [];
+  if (leaked.length) {
+    console.error(`[startup] ${leaked.join(", ")}: ${PUBLIC_SECRET_MESSAGE}`);
+    throw new Error(`Public development secrets in production: ${leaked.join(", ")}`);
   }
   for (const p of configProblems(parsed.data, process.env.NODE_ENV === "production")) {
     console[p.level === "error" ? "error" : "warn"](`[startup] ${p.key}: ${p.message}`);

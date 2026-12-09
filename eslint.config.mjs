@@ -21,5 +21,5 @@ export default defineConfig([
       ],
     },
   },
-  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", "src/generated/**", "playwright-report/**", "test-results/**", "public/pdf.worker.min.mjs"]),
+  globalIgnores([".next/**", ".next-e2e/**", ".playwright-mcp/**", "out/**", "build/**", "next-env.d.ts", "src/generated/**", "playwright-report/**", "test-results/**", "public/pdf.worker.min.mjs"]),
 ]);

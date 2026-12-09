@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { configProblems, envSchema } from "@/platform/env-schema";
+import { readFileSync } from "node:fs";
+import { configProblems, envSchema, isLocalUrl, publicSecrets } from "@/platform/env-schema";
 
 vi.mock("next/server", () => ({ after: () => undefined }));
 const { backoffMs } = await import("@/platform/events/outbox");
@@ -35,6 +36,40 @@ describe("configProblems", () => {
   it("rejects the Docker build placeholder secret in production", () => {
     const p = configProblems({ ...base, BETTER_AUTH_SECRET: "build-time-placeholder-not-used-at-runtime" }, true);
     expect(p.map((x) => x.key)).toContain("BETTER_AUTH_SECRET");
+  });
+});
+
+describe("public (committed) secrets", () => {
+  // The committed development .env: every secret in it is public, so a live deployment must not use any of them.
+  const committed = Object.fromEntries(
+    readFileSync(".env", "utf8")
+      .split(/\r?\n/)
+      .filter((l) => /^[A-Z0-9_]+=/.test(l))
+      .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
+  );
+  const secretKeys = ["BETTER_AUTH_SECRET", "CRON_SECRET", "SEED_CEO_PASSWORD", "S3_SECRET_ACCESS_KEY", "BOS_DB_PASSWORD", "BOS_S3_SECRET", "DATABASE_URL"];
+
+  it("knows every secret the committed .env holds (add its fingerprint to env-schema.ts when this fails)", () => {
+    const present = secretKeys.filter((k) => committed[k]);
+    expect(present.length).toBeGreaterThan(4);
+    expect(publicSecrets(committed).sort()).toEqual(present.sort());
+  });
+
+  it("finds a committed password reused under another name or in a database URL", () => {
+    expect(publicSecrets({ BETTER_AUTH_SECRET: committed.CRON_SECRET })).toEqual(["BETTER_AUTH_SECRET"]);
+    expect(publicSecrets({ DATABASE_URL: `postgresql://bos:${encodeURIComponent(committed.BOS_DB_PASSWORD)}@postgres:5432/bos` })).toEqual(["DATABASE_URL"]);
+  });
+
+  it("passes fresh values", () => {
+    expect(publicSecrets({ BETTER_AUTH_SECRET: "x".repeat(48), DATABASE_URL: "postgresql://bos:fresh@postgres/bos", CRON_SECRET: undefined })).toEqual([]);
+  });
+
+  it("is an error in production, but not for a local production build", () => {
+    const live = configProblems({ ...base, BETTER_AUTH_SECRET: committed.BETTER_AUTH_SECRET }, true);
+    expect(live.filter((p) => p.level === "error").map((p) => p.key)).toEqual(["BETTER_AUTH_SECRET"]);
+    expect(configProblems({ ...base, BETTER_AUTH_SECRET: committed.BETTER_AUTH_SECRET, APP_URL: "http://localhost:3200" }, true).map((p) => p.key)).not.toContain("BETTER_AUTH_SECRET");
+    expect(configProblems({ ...base, BETTER_AUTH_SECRET: committed.BETTER_AUTH_SECRET }, false)).toEqual([]);
+    expect([isLocalUrl("http://127.0.0.1:3200"), isLocalUrl("https://bos.qynesis.com"), isLocalUrl(undefined)]).toEqual([true, false, false]);
   });
 });
 

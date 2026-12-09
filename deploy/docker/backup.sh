@@ -4,7 +4,7 @@
 #   - files:    the RustFS data folder  -> /backups/files/files-YYYYMMDD-HHMM.tar.gz (mounted read-only)
 # Keeps BOS_BACKUP_KEEP_DAYS days (default 14). Records the result in system_settings so Settings -> System shows it.
 # Copy /backups off the server regularly (rsync, rclone, a provider snapshot): a backup on the same disk is not enough.
-# Restore: see deploy/docker/restore.sh. Back up right now: docker compose run --rm -e BOS_BACKUP_ONCE=1 backup
+# Restore: see deploy/docker/restore.sh. Back up right now: ./deploy/docker/compose.sh run --rm -e BOS_BACKUP_ONCE=1 backup
 set -u
 KEEP_DAYS="${BOS_BACKUP_KEEP_DAYS:-14}"
 HOUR="${BOS_BACKUP_HOUR:-3}"   # local hour (TZ) to run; also runs at start when the last backup is over a day old

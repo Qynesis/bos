@@ -144,6 +144,10 @@ async function seedCeo() {
   const name = process.env.SEED_CEO_NAME ?? "CEO";
   const password = process.env.SEED_CEO_PASSWORD;
   if (!password || password.length < 10) throw new Error("SEED_CEO_PASSWORD (10+ characters) is required to create the first CEO.");
+  const { isLocalUrl, publicSecrets } = await import("../src/platform/env-schema");
+  if (process.env.NODE_ENV === "production" && !isLocalUrl(process.env.APP_URL) && publicSecrets({ SEED_CEO_PASSWORD: password }).length) {
+    throw new Error("SEED_CEO_PASSWORD is the development password committed to the repository. Set a new one in .env.production.");
+  }
   const { createCredentialUserStandalone } = await import("../src/platform/auth/standalone");
   let user = await db.user.findUnique({ where: { email } });
   if (!user) user = await createCredentialUserStandalone(db, { email, name, password });

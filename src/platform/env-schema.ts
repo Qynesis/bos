@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 
 /** Server settings. Kept free of "server-only" so instrumentation.ts can check them at startup. */
@@ -46,6 +47,56 @@ export function configProblems(e: Env, production: boolean): ConfigProblem[] {
   if (production) {
     if (!e.APP_URL.startsWith("https://")) add("APP_URL", "error", "The public address should start with https:// so sign-in cookies are secure and links in emails work.");
     if (/placeholder|change-me|changeme/i.test(e.BETTER_AUTH_SECRET)) add("BETTER_AUTH_SECRET", "error", "The sign-in secret is a placeholder. Generate a random one (openssl rand -base64 48).");
+    if (!isLocalUrl(e.APP_URL)) for (const key of publicSecrets(e)) add(key, "error", PUBLIC_SECRET_MESSAGE);
   }
   return out;
+}
+
+/**
+ * The development .env is committed to the repository, so every secret in it is known to anyone with the code.
+ * These are fingerprints (sha256, first 24 hex characters) of every secret value that file has ever held; a live
+ * deployment using one of them refuses to start (instrumentation.ts) and the seed refuses to create the CEO with it.
+ * tests/system.test.ts fails when the committed .env gains a secret that isn't listed here.
+ */
+export const PUBLIC_SECRET_FINGERPRINTS: ReadonlySet<string> = new Set([
+  "4d01083332859b4b27953218", // BETTER_AUTH_SECRET
+  "6224751f4e1f379c91edb329", // CRON_SECRET
+  "f5371a876dfa3ddba20fbe02", // SEED_CEO_PASSWORD
+  "0da8a9e10c95dfc600d4f77c", // S3_SECRET_ACCESS_KEY (development storage)
+  "ce614126162525759ff41a78", // DATABASE_URL password (development database)
+  "d57a7f091ffabae2ade5edae", // BOS_DB_PASSWORD (Docker database)
+  "1c91590fe0c25778d23819fd", // BOS_S3_SECRET (Docker storage)
+]);
+
+export const PUBLIC_SECRET_MESSAGE =
+  "This value is the development one committed to the repository, so it is public. Put a freshly generated value in .env.production (see deploy/docker/env.production.example).";
+
+/** Keys whose secret value is one of the committed (public) development values. */
+export function publicSecrets(values: Record<string, unknown>): string[] {
+  const fp = (v: string) => createHash("sha256").update(v).digest("hex").slice(0, 24);
+  const out: string[] = [];
+  for (const key of ["BETTER_AUTH_SECRET", "CRON_SECRET", "SEED_CEO_PASSWORD", "S3_SECRET_ACCESS_KEY", "BOS_DB_PASSWORD", "BOS_S3_SECRET", "DATABASE_URL"]) {
+    const raw = values[key];
+    if (typeof raw !== "string" || !raw) continue;
+    const v = key === "DATABASE_URL" ? safeDecode(/^postgres(?:ql)?:\/\/[^:/@]+:([^@]+)@/.exec(raw)?.[1] ?? "") : raw;
+    if (v && PUBLIC_SECRET_FINGERPRINTS.has(fp(v))) out.push(key);
+  }
+  return out;
+}
+
+/** A production build served only on this machine (a local smoke test) may keep the development secrets. */
+export function isLocalUrl(url: string | undefined): boolean {
+  try {
+    return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url ?? "").hostname);
+  } catch {
+    return false;
+  }
+}
+
+function safeDecode(v: string): string {
+  try {
+    return decodeURIComponent(v);
+  } catch {
+    return v;
+  }
 }

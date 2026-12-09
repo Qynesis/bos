@@ -1,11 +1,15 @@
 # Qynesis BOS on a VPS with Docker, next to the other containerised Qynesis projects.
 #
-#   docker compose build
-#   docker compose up -d            # migrate runs first (migrations, bucket, seed), then the app
-#   docker compose logs -f app
+#   ./deploy/docker/compose.sh build
+#   ./deploy/docker/compose.sh up -d          # migrate runs first (migrations, bucket, seed), then the app
+#   ./deploy/docker/compose.sh logs -f app
 #
-# Settings come from .env (same file as local development). The values below override only what
-# differs inside Docker: database and storage hosts, and the public URL (BOS_PUBLIC_URL).
+# Settings come from .env (same file as local development, committed, so its secrets are public), with
+# .env.production (never committed) layered on top for the real secrets. Always run Compose through
+#   ./deploy/docker/compose.sh <command>      e.g. ./deploy/docker/compose.sh up -d --build
+# which makes the ${...} values below read .env.production too. The app refuses to start on a public secret.
+# Template: deploy/docker/env.production.example. The values below override only what differs inside Docker:
+# database and storage hosts, and the public URL (BOS_PUBLIC_URL).
 # The app listens on 127.0.0.1:${BOS_PORT} for the host's reverse proxy (Caddy/nginx/Traefik)
 # that terminates HTTPS for bos.qynesis.com. Postgres and RustFS publish nothing.
 # To join a reverse-proxy container's Docker network instead, add
@@ -18,7 +22,7 @@ x-logging: &logging
     options: { max-size: "10m", max-file: "3" }
 
 x-app-env: &app-env
-  env_file: [.env]
+  env_file: [.env, { path: .env.production, required: false }]
   environment:
     NODE_ENV: production
     TZ: Asia/Dhaka
@@ -63,7 +67,7 @@ services:
     restart: unless-stopped
     depends_on:
       app: { condition: service_healthy }
-    env_file: [.env]
+    env_file: [.env, { path: .env.production, required: false }]
     command:
       - sh
       - -c
