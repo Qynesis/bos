@@ -2,14 +2,15 @@ import "server-only";
 import { db } from "@/platform/db";
 import type { Actor } from "@/platform/auth/actor";
 import type { Prisma } from "@/generated/prisma/client";
-import { dateOnly, dhakaISO, todayISO } from "@/platform/lib/dates";
+import { addDays, dateOnly, dhakaISO, todayISO, weekStart } from "@/platform/lib/dates";
+import { bucketWeeks } from "./weeks";
 import { DEFAULT_CURRENCY } from "@/platform/money";
 import { shellCounts } from "@/modules/notifications/queries";
 import { browsable, viewWhere } from "@/modules/work/tickets-queries";
 import { ACTIVE_TICKET_STATUSES } from "@/modules/work/ticket-schema";
 import { listProjects, projectVisibility } from "@/modules/projects/queries";
 import { OPEN_PROJECT_STATUSES } from "@/modules/projects/schema";
-import { addDays, teamDay, weekStart } from "@/modules/reports/queries";
+import { teamDay } from "@/modules/reports/queries";
 import { documentVisibility } from "@/modules/documents/queries";
 import { financeOverview } from "@/modules/finance/queries";
 
@@ -117,17 +118,7 @@ async function deliveryStats(actor: Actor, today: string) {
     db.ticket.count({ where: { AND: [scope, { status: { in: ACTIVE_TICKET_STATUSES } }, { dueOn: { lt: dateOnly(today) } }] } }),
   ]);
 
-  const weeks = Array.from({ length: WEEKS }, (_, i) => addDays(firstWeek, i * 7));
-  const opened = new Map<string, number>();
-  const closed = new Map<string, number>();
-  for (const t of recent) {
-    const o = weekStart(dhakaISO(t.createdAt));
-    if (o >= firstWeek) opened.set(o, (opened.get(o) ?? 0) + 1);
-    if (t.closedAt && t.status === "DONE") {
-      const c = weekStart(dhakaISO(t.closedAt));
-      if (c >= firstWeek) closed.set(c, (closed.get(c) ?? 0) + 1);
-    }
-  }
+  const { weeks, closedThisWeek } = bucketWeeks(recent, today, WEEKS);
   const status = Object.fromEntries(byStatus.map((s) => [s.status, s._count])) as Record<string, number>;
   const open = ACTIVE_TICKET_STATUSES.reduce((s, k) => s + (status[k] ?? 0), 0);
   if (!everything && open === 0 && recent.length === 0 && projects.length === 0) return null;
@@ -140,8 +131,8 @@ async function deliveryStats(actor: Actor, today: string) {
     open,
     overdue,
     byStatus: ACTIVE_TICKET_STATUSES.map((k) => ({ status: k, count: status[k] ?? 0 })),
-    weeks: weeks.map((w) => ({ week: w, opened: opened.get(w) ?? 0, closed: closed.get(w) ?? 0 })),
-    closedThisWeek: closed.get(weekStart(today)) ?? 0,
+    weeks,
+    closedThisWeek,
     projectCounts: { active: projects.filter((p) => p.status === "ACTIVE").length, pipeline: projects.filter((p) => p.status === "LEAD" || p.status === "QUOTED").length, onHold: projects.filter((p) => p.status === "ON_HOLD").length },
     projects: active.slice(0, 8).map((p) => ({
       id: p.id,

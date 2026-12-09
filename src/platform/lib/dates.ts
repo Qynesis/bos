@@ -17,6 +17,17 @@ export function dateOnly(iso: string): Date {
   return new Date(`${iso}T00:00:00.000Z`);
 }
 
+/** Calendar arithmetic on YYYY-MM-DD strings. */
+export function addDays(isoDate: string, days: number): string {
+  return new Date(dateOnly(isoDate).getTime() + days * 86400_000).toISOString().slice(0, 10);
+}
+
+/** Monday of the week containing `isoDate`. */
+export function weekStart(isoDate: string): string {
+  const dow = (dateOnly(isoDate).getUTCDay() + 6) % 7;
+  return addDays(isoDate, -dow);
+}
+
 export function toISODate(d: Date | null | undefined): string | null {
   return d ? d.toISOString().slice(0, 10) : null;
 }

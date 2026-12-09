@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/platform/db";
 import type { Actor } from "@/platform/auth/actor";
-import { dateOnly, todayISO } from "@/platform/lib/dates";
+import { addDays, dateOnly, todayISO } from "@/platform/lib/dates";
 
 const itemSelect = {
   id: true,
@@ -33,19 +33,10 @@ function mapItem(i: RawItem) {
 }
 export type ReportItem = ReturnType<typeof mapItem>;
 
+export { addDays, weekStart } from "@/platform/lib/dates";
+
 function iso(d: Date) {
   return d.toISOString().slice(0, 10);
-}
-
-export function addDays(isoDate: string, days: number) {
-  return iso(new Date(dateOnly(isoDate).getTime() + days * 86400_000));
-}
-
-/** Monday of the week containing `isoDate`. */
-export function weekStart(isoDate: string) {
-  const d = dateOnly(isoDate);
-  const dow = (d.getUTCDay() + 6) % 7;
-  return addDays(isoDate, -dow);
 }
 
 /** Projects and open tickets the person can report on: their current projects and tickets assigned to them. */

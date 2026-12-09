@@ -5,6 +5,7 @@ import type { DocumentKind, DocumentStatus, Prisma } from "@/generated/prisma/cl
 import { receivedFor } from "@/modules/finance/ledger";
 import { parseModel, type DocumentModel } from "./model";
 import { parseInternal, type InternalData } from "./service";
+import { clientSafeStudio, kindLabel } from "./client-safe";
 
 /** Documents the person may see: everything with company-wide documents.view, else those of their projects. */
 export function documentVisibility(actor: Actor): Prisma.DocumentWhereInput {
@@ -14,7 +15,7 @@ export function documentVisibility(actor: Actor): Prisma.DocumentWhereInput {
 }
 
 export const DOCUMENT_KINDS = ["QUOTATION", "INVOICE", "RECEIPT"] as const;
-export const kindLabel: Record<DocumentKind, string> = { QUOTATION: "Quotation", INVOICE: "Invoice", RECEIPT: "Money receipt" };
+export { kindLabel };
 export const kindPlural: Record<DocumentKind, string> = { QUOTATION: "Quotations", INVOICE: "Invoices", RECEIPT: "Receipts" };
 
 export type PaymentState = "unpaid" | "partial" | "paid";
@@ -246,20 +247,7 @@ export async function templateOptions(kind?: DocumentKind) {
 export async function getClientStudioDocument(actor: Actor, id: string): Promise<StudioDocument | null> {
   const d = await getStudioDocument(actor, id);
   if (!d || d.status === "VOID") return null;
-  return {
-    ...d,
-    title: `${kindLabel[d.kind]}${d.model.clientName ? ` for ${d.model.clientName}` : ""}`,
-    client: d.client ? { id: d.client.id, name: d.client.name, email: null, phone: null, whatsapp: null } : null,
-    project: d.project ? { id: d.project.id, name: d.project.name, code: "" } : null,
-    source: null,
-    derived: [],
-    issues: d.issues.map((i) => ({ ...i, issuedBy: "" })),
-    shareLinks: [],
-    payments: [],
-    receivedMinor: 0,
-    voidReason: null,
-    internal: null,
-  };
+  return clientSafeStudio(d);
 }
 
 /** Studio pickers for client mode: only this document's client and project, never the client list. */
