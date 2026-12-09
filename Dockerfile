@@ -43,6 +43,7 @@ LABEL org.opencontainers.image.title="qynesis-bos" \
       org.opencontainers.image.version="${VERSION}"
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
+    BOS_VERSION=${VERSION} \
     PORT=3200 \
     HOSTNAME=0.0.0.0 \
     TZ=Asia/Dhaka
@@ -53,5 +54,5 @@ COPY --from=build --chown=node:node /app/public ./public
 USER node
 EXPOSE 3200
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:3200/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:3200/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "server.js"]

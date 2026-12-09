@@ -60,7 +60,7 @@ export const config = {
   matcher: [
     "/manage/:path*",
     "/client/:path*",
-    // Internal APIs. Public ones (/api/auth, /api/cron, /api/p) stay reachable.
-    "/api/((?!auth|cron|p/).*)",
+    // Internal APIs. Public ones (/api/auth, /api/cron, /api/health, /api/p) stay reachable.
+    "/api/((?!auth|cron|health|p/).*)",
   ],
 };

@@ -1,0 +1,51 @@
+import { z } from "zod";
+
+/** Server settings. Kept free of "server-only" so instrumentation.ts can check them at startup. */
+export const envSchema = z.object({
+  DATABASE_URL: z.string().min(1),
+  APP_URL: z.string().url().default("http://localhost:3200"),
+  BETTER_AUTH_SECRET: z.string().min(32),
+  BETTER_AUTH_URL: z.string().url().optional(),
+  CRON_SECRET: z.string().min(16).optional(),
+  APP_TIMEZONE: z.string().default("Asia/Dhaka"),
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().default(587),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  SMTP_SECURE: z
+    .string()
+    .optional()
+    .transform((v) => v === "true"),
+  SMTP_FROM: z.string().default("Qynesis BOS <bos@qynesis.com>"),
+  S3_ENDPOINT: z.string().optional(),
+  S3_REGION: z.string().default("us-east-1"),
+  S3_FORCE_PATH_STYLE: z
+    .string()
+    .optional()
+    .transform((v) => v !== "false"),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  S3_BUCKET: z.string().default("bos-dev"),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+export type ConfigProblem = { key: string; level: "error" | "warning"; message: string };
+
+/**
+ * Settings that are legal but wrong for a live deployment. Shown in Settings → System and logged at startup.
+ * `production` is passed in so the check can be unit tested.
+ */
+export function configProblems(e: Env, production: boolean): ConfigProblem[] {
+  const out: ConfigProblem[] = [];
+  const add = (key: string, level: ConfigProblem["level"], message: string) => out.push({ key, level, message });
+  if (!e.SMTP_HOST) add("SMTP_HOST", production ? "error" : "warning", "No mail server is set, so invitations, password resets and notifications are not emailed.");
+  else if (production && /^(127\.0\.0\.1|localhost)$/.test(e.SMTP_HOST)) add("SMTP_HOST", "warning", "The mail server points at this machine. Make sure a real SMTP relay listens there.");
+  if (!e.S3_ENDPOINT && !e.S3_ACCESS_KEY_ID) add("S3_ENDPOINT", "error", "File storage is not set, so issued PDFs, logos, signatures and receipts can't be saved.");
+  if (!e.CRON_SECRET) add("CRON_SECRET", production ? "error" : "warning", "No cron secret is set, so scheduled work (email retries, report reminders, clean-up) never runs.");
+  if (production) {
+    if (!e.APP_URL.startsWith("https://")) add("APP_URL", "error", "The public address should start with https:// so sign-in cookies are secure and links in emails work.");
+    if (/placeholder|change-me|changeme/i.test(e.BETTER_AUTH_SECRET)) add("BETTER_AUTH_SECRET", "error", "The sign-in secret is a placeholder. Generate a random one (openssl rand -base64 48).");
+  }
+  return out;
+}
