@@ -1,3 +1,4 @@
+import { Children, cloneElement, isValidElement, useId, type ReactElement } from "react";
 import { cn } from "./cn";
 
 const base =
@@ -30,7 +31,14 @@ export function Label({ className, ...props }: React.ComponentProps<"label">) {
   return <label className={cn("block text-subhead font-medium text-fg-2 mb-1.5", className)} {...props} />;
 }
 
-/** Label + control + hint/error. */
+type ControlProps = { id?: string; "aria-describedby"?: string; "aria-invalid"?: React.AriaAttributes["aria-invalid"] };
+const CONTROLS = new Set<unknown>([Input, Textarea, Select, "input", "textarea", "select"]);
+
+/**
+ * Label + control + hint/error. When the child is a single Input, Textarea or Select, the label, hint and error are
+ * tied to it (id, aria-describedby, aria-invalid), so screen readers announce them and tapping the label focuses it.
+ * Pass htmlFor when the control sits deeper inside the children.
+ */
 export function Field({
   label,
   hint,
@@ -48,21 +56,36 @@ export function Field({
   optional?: boolean;
   children: React.ReactNode;
 }) {
+  const auto = useId();
+  const only =
+    Children.count(children) === 1 && isValidElement(children) && CONTROLS.has(children.type) ? (children as ReactElement<ControlProps>) : null;
+  const controlId = only?.props.id ?? htmlFor ?? (only ? auto : undefined);
+  const noteId = `${controlId ?? auto}-note`;
+  const note = error || hint;
+  const control = only
+    ? cloneElement(only, {
+        id: controlId,
+        "aria-describedby": [only.props["aria-describedby"], note ? noteId : undefined].filter(Boolean).join(" ") || undefined,
+        "aria-invalid": only.props["aria-invalid"] ?? (error ? true : undefined),
+      })
+    : children;
   return (
     <div className={cn("min-w-0", className)}>
       {label && (
-        <Label htmlFor={htmlFor}>
+        <Label htmlFor={controlId}>
           {label}
           {optional && <span className="font-normal text-fg-3"> (optional)</span>}
         </Label>
       )}
-      {children}
+      {control}
       {error ? (
-        <p className="mt-1.5 text-footnote text-danger" role="alert">
+        <p id={noteId} className="mt-1.5 text-footnote text-danger" role="alert">
           {error}
         </p>
       ) : hint ? (
-        <p className="mt-1.5 text-footnote text-fg-2">{hint}</p>
+        <p id={noteId} className="mt-1.5 text-footnote text-fg-2">
+          {hint}
+        </p>
       ) : null}
     </div>
   );

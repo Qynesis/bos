@@ -2,7 +2,7 @@
  * Client-safe requirements form. Rendered in front of customers (client mode and public link):
  * it must only ever contain fields from `clientSafeIntakeInput`. No internal data is passed in or shown.
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Building2, Check, User } from "lucide-react";
 import { Button } from "@/platform/ui/button";
 import { Field, Input, Select, Textarea } from "@/platform/ui/input";
@@ -35,6 +35,24 @@ export function IntakeForm({ submit, known, doneTitle = "Thank you", doneText, o
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [done, setDone] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const firstRender = useRef(true);
+
+  // A new step replaces the whole form: bring its heading into view and give it focus, so people on phones and
+  // screen readers start at the top of the step instead of at the button they just pressed.
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    const h = root.current?.querySelector<HTMLElement>("[data-step-heading]");
+    h?.focus({ preventScroll: true });
+    h?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [step]);
+
+  /** After a failed check, put the cursor in the first field that needs attention. */
+  const focusFirstError = () =>
+    requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
 
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     setValues((v) => ({ ...v, [k]: e.target.value }));
@@ -54,6 +72,7 @@ export function IntakeForm({ submit, known, doneTitle = "Thank you", doneText, o
       if (!values.brief?.trim()) e.brief = "Tell us what you need.";
     }
     setErrors(e);
+    if (Object.keys(e).length) focusFirstError();
     return Object.keys(e).length === 0;
   }
 
@@ -69,6 +88,7 @@ export function IntakeForm({ submit, known, doneTitle = "Thank you", doneText, o
         const first = Object.keys(res.fields)[0];
         if (["title", "brief", "features", "references", "desiredDeadline", "budgetRange"].includes(first)) setStep(1);
         else if (first) setStep(0);
+        focusFirstError();
       }
       return;
     }
@@ -95,10 +115,10 @@ export function IntakeForm({ submit, known, doneTitle = "Thank you", doneText, o
   }
 
   return (
-    <div className="mx-auto w-full max-w-2xl">
+    <div ref={root} className="mx-auto w-full max-w-2xl">
       <ol className="mb-8 flex items-center gap-2" aria-label="Steps">
         {steps.map((s, i) => (
-          <li key={s} className="flex flex-1 flex-col gap-2">
+          <li key={s} className="flex flex-1 flex-col gap-2" aria-current={i === step ? "step" : undefined}>
             <span className={cn("h-1 rounded-full transition-colors duration-300", i <= step ? "bg-accent" : "bg-press")} />
             <span className={cn("text-subhead", i === step ? "font-semibold text-fg" : "text-fg-2")}>{s}</span>
           </li>
@@ -107,7 +127,7 @@ export function IntakeForm({ submit, known, doneTitle = "Thank you", doneText, o
 
       {step === 0 && (
         <div className="space-y-5">
-          <h2 className="text-title font-bold">Tell us about you</h2>
+          <h2 data-step-heading tabIndex={-1} className="scroll-mt-6 text-title font-bold outline-none">Tell us about you</h2>
           {!known && (
             <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label="Who is this for?">
               {(
@@ -137,35 +157,35 @@ export function IntakeForm({ submit, known, doneTitle = "Thank you", doneText, o
             </div>
           )}
           <Field label={values.kind === "ORGANIZATION" ? "Business name" : "Your name"} error={errors.name}>
-            <Input value={values.name ?? ""} onChange={set("name")} disabled={Boolean(known)} className="h-12 text-headline font-normal" aria-invalid={Boolean(errors.name)} />
+            <Input value={values.name ?? ""} onChange={set("name")} autoComplete={values.kind === "ORGANIZATION" ? "organization" : "name"} disabled={Boolean(known)} className="h-12 text-headline font-normal" aria-invalid={Boolean(errors.name)} />
           </Field>
           {values.kind === "ORGANIZATION" && (
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Contact person" error={errors.contactName}>
-                <Input value={values.contactName ?? ""} onChange={set("contactName")} className="h-12" aria-invalid={Boolean(errors.contactName)} />
+                <Input value={values.contactName ?? ""} onChange={set("contactName")} autoComplete="name" className="h-12" aria-invalid={Boolean(errors.contactName)} />
               </Field>
               <Field label="Their role" optional>
-                <Input value={values.contactDesignation ?? ""} onChange={set("contactDesignation")} placeholder="e.g. Owner, Manager" className="h-12" />
+                <Input value={values.contactDesignation ?? ""} onChange={set("contactDesignation")} autoComplete="organization-title" placeholder="e.g. Owner, Manager" className="h-12" />
               </Field>
             </div>
           )}
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Phone" error={errors.phone}>
-              <Input type="tel" inputMode="tel" value={values.phone ?? ""} onChange={set("phone")} placeholder="+880" className="h-12" aria-invalid={Boolean(errors.phone)} />
+              <Input type="tel" inputMode="tel" value={values.phone ?? ""} onChange={set("phone")} autoComplete="tel" placeholder="+880" className="h-12" aria-invalid={Boolean(errors.phone)} />
             </Field>
             <Field label="WhatsApp" optional hint="Leave empty if it's the same number.">
-              <Input type="tel" inputMode="tel" value={values.whatsapp ?? ""} onChange={set("whatsapp")} className="h-12" />
+              <Input type="tel" inputMode="tel" value={values.whatsapp ?? ""} onChange={set("whatsapp")} autoComplete="tel" className="h-12" />
             </Field>
           </div>
           <Field label="Email" optional error={errors.email}>
-            <Input type="email" inputMode="email" value={values.email ?? ""} onChange={set("email")} className="h-12" aria-invalid={Boolean(errors.email)} />
+            <Input type="email" inputMode="email" value={values.email ?? ""} onChange={set("email")} autoComplete="email" className="h-12" aria-invalid={Boolean(errors.email)} />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Address" optional>
-              <Input value={values.address ?? ""} onChange={set("address")} className="h-12" />
+              <Input value={values.address ?? ""} onChange={set("address")} autoComplete="street-address" className="h-12" />
             </Field>
             <Field label="Website or Facebook page" optional error={errors.website}>
-              <Input value={values.website ?? ""} onChange={set("website")} className="h-12" />
+              <Input inputMode="url" value={values.website ?? ""} onChange={set("website")} autoComplete="url" className="h-12" />
             </Field>
           </div>
         </div>
@@ -173,7 +193,7 @@ export function IntakeForm({ submit, known, doneTitle = "Thank you", doneText, o
 
       {step === 1 && (
         <div className="space-y-5">
-          <h2 className="text-title font-bold">What do you need?</h2>
+          <h2 data-step-heading tabIndex={-1} className="scroll-mt-6 text-title font-bold outline-none">What do you need?</h2>
           <Field label="Project name" error={errors.title} hint="A short name, e.g. “Online shoe store”.">
             <Input value={values.title ?? ""} onChange={set("title")} className="h-12 text-headline font-normal" aria-invalid={Boolean(errors.title)} />
           </Field>
@@ -203,7 +223,7 @@ export function IntakeForm({ submit, known, doneTitle = "Thank you", doneText, o
 
       {step === 2 && (
         <div className="space-y-5">
-          <h2 className="text-title font-bold">Check your details</h2>
+          <h2 data-step-heading tabIndex={-1} className="scroll-mt-6 text-title font-bold outline-none">Check your details</h2>
           <div className="inset-rows overflow-hidden rounded-group border border-separator bg-surface">
             {[
               [values.kind === "ORGANIZATION" ? "Business" : "Name", values.name],
