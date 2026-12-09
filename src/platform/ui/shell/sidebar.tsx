@@ -58,8 +58,13 @@ const icons: Record<string, React.ComponentType<{ className?: string }>> = {
 
 type Counts = { messages: number; notifications: number; approvals: number; announcements: number };
 
+/**
+ * Badge counts. They are fetched in the browser only, so they stay hidden until hydration is over: the nav list
+ * hydrates late (inside Suspense) and would otherwise render counts the server never had.
+ */
 function useCounts() {
-  return useQuery<Counts>({
+  const hydrated = useSyncExternalStore(noopSubscribe, () => true, () => false);
+  const q = useQuery<Counts>({
     queryKey: ["shell-counts"],
     queryFn: async () => {
       const r = await fetch("/api/me/counts", { cache: "no-store" });
@@ -68,6 +73,7 @@ function useCounts() {
     },
     refetchInterval: () => (typeof document !== "undefined" && document.visibilityState === "visible" ? 15_000 : false),
   });
+  return { data: hydrated ? q.data : undefined };
 }
 
 function Badge({ n, muted }: { n: number; muted?: boolean }) {
