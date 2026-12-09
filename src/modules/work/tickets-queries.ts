@@ -8,7 +8,7 @@ import { ACTIVE_TICKET_STATUSES, TICKET_KINDS, type TicketKind, type TicketStatu
 export type TicketView = "mine" | "approvals" | "opened" | "all" | "closed";
 
 /** Projects whose tickets the person may browse beyond their own involvement. */
-function browsable(actor: Actor): Prisma.TicketWhereInput {
+export function browsable(actor: Actor): Prisma.TicketWhereInput {
   if (actor.can("tickets.view_all") || actor.can("projects.view_all") || actor.can("projects.directory.view")) return {};
   return {
     OR: [
