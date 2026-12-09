@@ -131,3 +131,13 @@ describe("ticket routing", () => {
     expect((await resolveRoute(db, a.id, "TASK"))?.note).toBe("Project A");
   });
 });
+
+describe("malformed ids", () => {
+  it("find nothing instead of failing, like any unknown id", async () => {
+    expect(await db.project.findUnique({ where: { id: "not-a-uuid" } })).toBeNull();
+    expect(await db.ticket.findFirst({ where: { id: "123" } })).toBeNull();
+    expect(await db.document.findMany({ where: { id: "x" } })).toEqual([]);
+    expect(await db.client.count({ where: { id: "x" } })).toBe(0);
+    await expect(db.project.update({ where: { id: "not-a-uuid" }, data: { name: "x" } })).rejects.toThrow();
+  });
+});
