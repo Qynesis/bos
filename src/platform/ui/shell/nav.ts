@@ -155,6 +155,7 @@ export function navFor(actor: Actor): NavSection[] {
     can("documents.template.manage") && { label: "Signatures", href: "/manage/settings/signatures" },
     (can("documents.template.manage") || can("settings.manage")) && { label: "Brand images", href: "/manage/settings/images" },
     can("messages.channels.manage") && { label: "Channels", href: "/manage/settings/channels" },
+    can("settings.manage") && { label: "System", href: "/manage/settings/system" },
   );
 
   const company = modules(

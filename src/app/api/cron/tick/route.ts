@@ -6,6 +6,7 @@ import { todayISO, APP_TZ } from "@/platform/lib/dates";
 import { usersWithPermission } from "@/modules/access/queries";
 import { reminderTargets } from "@/modules/reports/queries";
 import { notify } from "@/modules/notifications/notify";
+import { housekeeping, writeSetting } from "@/modules/system/maintenance";
 
 export const dynamic = "force-dynamic";
 
@@ -24,10 +25,13 @@ function authorized(req: NextRequest) {
 /**
  * Periodic work, safe to call as often as every minute (Vercel cron or the Docker `cron` service):
  * 1. dispatches pending outbox events (the safety net behind after()),
- * 2. after 6 pm Dhaka on working days, reminds people who haven't written today's report (once per day per person).
+ * 2. after 6 pm Dhaka on working days, reminds people who haven't written today's report (once per day per person),
+ * 3. once an hour, removes expired sessions/tokens and old finished rows (modules/system/maintenance.ts).
+ * Each run is recorded so Settings → System can show when scheduled work last ran.
  */
 export async function GET(req: NextRequest) {
   if (!authorized(req)) return NextResponse.json({ error: "Not allowed." }, { status: 401 });
+  const started = Date.now();
   const dispatched = await dispatchOutbox(200);
 
   let reminded = 0;
@@ -49,5 +53,11 @@ export async function GET(req: NextRequest) {
       reminded = targets.length;
     }
   }
-  return NextResponse.json({ ok: true, dispatched, reminded });
+  const cleaned = await housekeeping().catch((e) => {
+    console.error("[maintenance] failed", e);
+    return null;
+  });
+  const ms = Date.now() - started;
+  await writeSetting("cron.lastTick", { at: new Date().toISOString(), dispatched, reminded, cleaned, ms });
+  return NextResponse.json({ ok: true, dispatched, reminded, cleaned, ms });
 }

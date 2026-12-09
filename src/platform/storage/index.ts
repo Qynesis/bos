@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { GetObjectCommand, PutObjectCommand, S3Client, HeadObjectCommand } from "@aws-sdk/client-s3";
+import { GetObjectCommand, PutObjectCommand, S3Client, HeadObjectCommand, HeadBucketCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { AppError } from "@/platform/errors";
 
@@ -83,5 +83,17 @@ export async function objectExists(key: string): Promise<{ size: number; mime?: 
     return { size: Number(r.ContentLength ?? 0), mime: r.ContentType };
   } catch {
     return null;
+  }
+}
+
+/** Confirms the bucket exists and the credentials work (Settings → System). */
+export async function checkStorage(): Promise<{ ok: boolean; error?: string }> {
+  try {
+    await s3().send(new HeadBucketCommand({ Bucket: bucket() }), { abortSignal: AbortSignal.timeout(5000) });
+    return { ok: true };
+  } catch (e) {
+    const name = e && typeof e === "object" && "name" in e ? String((e as { name: unknown }).name) : "";
+    const msg = e instanceof Error ? e.message : String(e);
+    return { ok: false, error: name === "NotFound" ? `Bucket "${bucket()}" doesn't exist.` : msg || name || "Storage didn't answer." };
   }
 }

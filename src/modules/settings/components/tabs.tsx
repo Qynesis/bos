@@ -1,7 +1,7 @@
 import type { Actor } from "@/platform/auth/actor";
 import { SegmentedLinks } from "@/platform/ui/segmented";
 
-export type SettingsTab = "company" | "numbering" | "templates" | "signatures" | "images" | "channels";
+export type SettingsTab = "company" | "numbering" | "templates" | "signatures" | "images" | "channels" | "system";
 
 const TABS: { value: SettingsTab; label: string; href: string; allowed: (a: Actor) => boolean }[] = [
   { value: "company", label: "Company", href: "/manage/settings", allowed: (a) => a.can("settings.manage") },
@@ -10,6 +10,7 @@ const TABS: { value: SettingsTab; label: string; href: string; allowed: (a: Acto
   { value: "signatures", label: "Signatures", href: "/manage/settings/signatures", allowed: (a) => a.can("documents.template.manage") },
   { value: "images", label: "Brand images", href: "/manage/settings/images", allowed: (a) => a.can("documents.template.manage") || a.can("settings.manage") },
   { value: "channels", label: "Channels", href: "/manage/settings/channels", allowed: (a) => a.can("messages.channels.manage") },
+  { value: "system", label: "System", href: "/manage/settings/system", allowed: (a) => a.can("settings.manage") },
 ];
 
 /** The settings areas this person may open, in the same order as the sidebar. */
