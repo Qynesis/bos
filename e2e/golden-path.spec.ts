@@ -21,7 +21,7 @@ async function signIn(page: Page) {
   await page.waitForURL(/\/manage/);
 }
 
-test("golden path", async ({ page }) => {
+test("golden path", async ({ page, context }) => {
   test.skip(!password, "SEED_CEO_PASSWORD is not set");
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -88,6 +88,14 @@ test("golden path", async ({ page }) => {
     await expect(page).toHaveURL(/\/client/);
     await page.goto("/manage");
     await page.waitForURL(/\/unlock/);
+    // Deleting the lock cookies (browser developer tools) unlocks nothing: the lock is kept on the server.
+    await context.clearCookies({ name: "bos_kiosk" });
+    await context.clearCookies({ name: "bos_kiosk_ui" });
+    await page.goto("/manage");
+    await page.waitForURL(/\/unlock/);
+    expect((await context.cookies()).some((c) => c.name === "bos_kiosk")).toBe(true);
+    const api = await page.request.get("/api/messages");
+    expect(api.status()).toBe(423);
     await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: /unlock/i }).click();
     await page.waitForURL(/\/manage/);
@@ -100,7 +108,7 @@ test("golden path", async ({ page }) => {
         await page.goto(url);
         await expect(page.locator("html")).toHaveClass(new RegExp(`\\b${theme}\\b`));
         await expect(page.getByRole("main")).toBeVisible();
-        await test.info().attach(`${name}-${theme}.png`, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+        await test.info().attach(`${name}-${theme}.png`, { body: await page.screenshot({ fullPage: true, caret: "initial" }), contentType: "image/png" });
       }
     }
   });

@@ -500,16 +500,16 @@ function NotificationsLink() {
 }
 
 /**
- * If this page comes back from the back-forward cache while client mode is on (Back pressed on the client screen),
- * replace it with the lock screen before anything is visible for long.
+ * A workspace page restored from the back-forward cache never asked the server, so it would show even while client
+ * mode is on (Back pressed on the client screen). Hide it and load it again: the proxy sends a locked browser to the
+ * lock screen. This doesn't trust the readable cookie, which can be deleted; the lock itself is on the server.
  */
 function useClientModeRestoreGuard() {
   useEffect(() => {
     const onShow = (e: PageTransitionEvent) => {
-      if (e.persisted && document.cookie.split("; ").some((c) => c === "bos_kiosk_ui=1")) {
-        document.body.style.visibility = "hidden";
-        location.replace(`/unlock?next=${encodeURIComponent(location.pathname + location.search)}`);
-      }
+      if (!e.persisted) return;
+      document.body.style.visibility = "hidden";
+      location.reload();
     };
     window.addEventListener("pageshow", onShow);
     return () => window.removeEventListener("pageshow", onShow);

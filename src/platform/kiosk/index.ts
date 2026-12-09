@@ -1,8 +1,9 @@
 /**
- * Client mode lock ("kiosk"). Entering any /client/* page on a signed-in browser sets a signed, httpOnly cookie.
- * While it is set, every internal route (/manage, internal APIs) redirects to /unlock, which asks for the staff
- * member's own password. A customer holding the device can't reach internal data with Back, the address bar or a
- * new tab. Five wrong passwords sign the browser out.
+ * Client mode lock ("kiosk"). Entering any /client/* page on a signed-in browser locks that sign-in session on the
+ * server (./lock.ts) and sets a signed, httpOnly cookie that saves the proxy a database read while locked. While
+ * locked, every internal route (/manage, internal APIs) redirects to /unlock, which asks for the staff member's own
+ * password. A customer holding the device can't reach internal data with Back, the address bar, a new tab, or by
+ * deleting the cookie. Five wrong passwords (counted on the server) sign the browser out.
  *
  * Shared by src/proxy.ts and server code, so it uses only Web Crypto (no "server-only", no Node APIs).
  */
@@ -12,6 +13,7 @@ export const KIOSK_UI_COOKIE = "bos_kiosk_ui";
 export const KIOSK_MAX_AGE = 12 * 60 * 60;
 export const KIOSK_MAX_FAILURES = 5;
 
+/** `failures` is kept for the cookie format only; the server-side lock row counts wrong passwords. */
 export type KioskState = { iat: number; failures: number };
 
 const enc = new TextEncoder();

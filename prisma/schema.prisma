@@ -56,9 +56,23 @@ model Session {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
+  clientModeLock ClientModeLock?
 
   @@index([userId])
   @@map("sessions")
+}
+
+/// Client mode lock of one signed-in browser (src/platform/kiosk). Kept on the server, so deleting the browser's
+/// cookie unlocks nothing; it ends when the staff member unlocks with their password or the session ends.
+model ClientModeLock {
+  sessionId String   @id @map("session_id")
+  session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  userId    String   @map("user_id")
+  /// Wrong passwords on the unlock screen; KIOSK_MAX_FAILURES signs the browser out.
+  failures  Int      @default(0)
+  lockedAt  DateTime @default(now()) @map("locked_at")
+
+  @@map("client_mode_locks")
 }
 
 model Account {

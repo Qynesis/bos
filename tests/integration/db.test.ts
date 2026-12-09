@@ -1,8 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/platform/db";
 import { appendLedgerEntry, verifyLedger, type LedgerWrite } from "@/modules/finance/ledger";
 import { nextNumber, type SequenceKey } from "@/platform/numbering";
 import { resolveRoute } from "@/modules/work/tickets-service";
+import { findLock, lockSession, recordFailure, sessionTokenFromCookie, unlockSession } from "@/platform/kiosk/lock";
 import { makeProject, makeUser, wipe } from "./helpers";
 
 beforeAll(wipe);
@@ -139,5 +141,53 @@ describe("malformed ids", () => {
     expect(await db.document.findMany({ where: { id: "x" } })).toEqual([]);
     expect(await db.client.count({ where: { id: "x" } })).toBe(0);
     await expect(db.project.update({ where: { id: "not-a-uuid" }, data: { name: "x" } })).rejects.toThrow();
+  });
+});
+
+describe("client mode lock", () => {
+  async function signIn(expiresInMs = 60 * 60 * 1000) {
+    const user = await makeUser("Kiosk staff");
+    const token = randomUUID().replace(/-/g, "");
+    const session = await db.session.create({ data: { id: randomUUID(), token, userId: user.id, expiresAt: new Date(Date.now() + expiresInMs) } });
+    return { session, token, cookie: `${token}.c2lnbmF0dXJl` };
+  }
+
+  it("reads the session token out of the signed session cookie", () => {
+    expect(sessionTokenFromCookie("abcdefghijklmnop1234.sig+/=")).toBe("abcdefghijklmnop1234");
+    for (const v of [undefined, null, "", ".sig", "short.sig", "bad token with spaces.sig"]) expect(sessionTokenFromCookie(v)).toBeNull();
+  });
+
+  it("lives on the server, so the browser's cookie doesn't decide whether it is on", async () => {
+    const { session, token, cookie } = await signIn();
+    expect(await findLock(token)).toBeNull();
+    expect(await lockSession(sessionTokenFromCookie(cookie))).toBe(true);
+    // Locking again (every client-mode page visit) keeps one lock and its count.
+    await recordFailure(session.id);
+    expect(await lockSession(token)).toBe(true);
+    expect(await findLock(token)).toEqual({ sessionId: session.id, failures: 1 });
+    // Only the session's own browser is locked: another sign-in by the same person is not.
+    const other = await db.session.create({ data: { id: randomUUID(), token: randomUUID().replace(/-/g, ""), userId: session.userId, expiresAt: session.expiresAt } });
+    expect(await findLock(other.token)).toBeNull();
+    await unlockSession(session.id);
+    expect(await findLock(token)).toBeNull();
+  });
+
+  it("counts wrong passwords on the server", async () => {
+    const { session, token } = await signIn();
+    await lockSession(token);
+    for (let i = 1; i <= 3; i++) expect(await recordFailure(session.id)).toBe(i);
+  });
+
+  it("ends with the session, and never locks an unknown or expired one", async () => {
+    const { session, token } = await signIn();
+    await lockSession(token);
+    await db.session.delete({ where: { id: session.id } });
+    expect(await db.clientModeLock.count({ where: { sessionId: session.id } })).toBe(0);
+
+    expect(await lockSession("nosuchtoken0000000000")).toBe(false);
+    expect(await lockSession(null)).toBe(false);
+    const expired = await signIn(-1000);
+    expect(await lockSession(expired.token)).toBe(false);
+    expect(await findLock(expired.token)).toBeNull();
   });
 });
