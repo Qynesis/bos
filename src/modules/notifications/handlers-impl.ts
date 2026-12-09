@@ -1,14 +1,19 @@
 import "server-only";
 import { db } from "@/platform/db";
 import { on } from "@/platform/events/outbox";
-import { actionEmail, sendMail } from "@/platform/mail";
+import { actionEmail, deliverMail } from "@/platform/mail";
 import { usersWithPermission } from "@/modules/access/queries";
 import { notify } from "./notify";
+
+// Sends one queued email; a refusal throws so the outbox retries with back-off.
+on("mail.send", async (p) => {
+  await deliverMail(p);
+});
 
 on("employee.invited", async ({ invitationId, url }) => {
   const inv = await db.invitation.findUnique({ where: { id: invitationId }, include: { employee: true } });
   if (!inv || inv.acceptedAt || inv.revokedAt) return;
-  await sendMail({
+  await deliverMail({
     to: inv.email,
     subject: "You're invited to Qynesis BOS",
     html: actionEmail({

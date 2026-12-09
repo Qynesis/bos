@@ -1,5 +1,6 @@
 import "server-only";
 import nodemailer, { type Transporter } from "nodemailer";
+import type { Tx, Db } from "@/platform/db";
 
 let transporter: Transporter | null | undefined;
 
@@ -15,6 +16,10 @@ function getTransport(): Transporter | null {
     port: Number(process.env.SMTP_PORT ?? 587),
     secure: process.env.SMTP_SECURE === "true",
     auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined,
+    // Fail fast instead of holding a request (or the cron) for minutes when the relay is down.
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 30_000,
   });
   return transporter;
 }
@@ -27,19 +32,53 @@ export type MailInput = {
   attachments?: { filename: string; content: Buffer; contentType?: string }[];
 };
 
-/** Sends an email. Without SMTP settings it logs instead (development without Mailpit). Never throws. */
-export async function sendMail(input: MailInput): Promise<boolean> {
+export const mailConfigured = () => Boolean(process.env.SMTP_HOST);
+
+/**
+ * Sends now and throws when the relay refuses or is unreachable (the outbox then retries).
+ * Without SMTP settings it only logs, so development without Mailpit doesn't pile up retries.
+ */
+export async function deliverMail(input: MailInput): Promise<void> {
   const t = getTransport();
   if (!t) {
+    console.info(`[mail] (no SMTP) to=${String(input.to)} subject=${input.subject}`);
+    return;
+  }
+  await t.sendMail({ from: process.env.SMTP_FROM ?? "Qynesis BOS <bos@qynesis.com>", ...input, text: input.text ?? stripHtml(input.html) });
+}
+
+/** Sends now and reports success instead of throwing. For sends the person waits on (e.g. emailing a PDF). */
+export async function sendMail(input: MailInput): Promise<boolean> {
+  if (!getTransport()) {
     console.info(`[mail] (no SMTP) to=${String(input.to)} subject=${input.subject}`);
     return false;
   }
   try {
-    await t.sendMail({ from: process.env.SMTP_FROM ?? "Qynesis BOS <bos@qynesis.com>", ...input, text: input.text ?? stripHtml(input.html) });
+    await deliverMail(input);
     return true;
   } catch (e) {
     console.error("[mail] send failed", e);
     return false;
+  }
+}
+
+/**
+ * Queues an email in the outbox: written with the caller's transaction (or straight away), sent by the dispatcher,
+ * retried with back-off when the relay is down. Call dispatchSoon() after the transaction commits.
+ */
+export async function queueMail(tx: Tx | Db, input: { to: string; subject: string; html: string; text?: string }) {
+  await tx.outboxEvent.create({ data: { type: "mail.send", payload: input } });
+}
+
+/** Checks the relay accepts a connection and login (Settings → System). */
+export async function verifyMail(): Promise<{ ok: boolean; error?: string }> {
+  const t = getTransport();
+  if (!t) return { ok: false, error: "No mail server is set (SMTP_HOST)." };
+  try {
+    await t.verify();
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
 }
 

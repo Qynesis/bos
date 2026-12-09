@@ -1,7 +1,8 @@
 import "server-only";
 import { db } from "@/platform/db";
-import { actionEmail, sendMail } from "@/platform/mail";
+import { actionEmail, queueMail } from "@/platform/mail";
 import { appUrl } from "@/platform/lib/tokens";
+import { dispatchSoon } from "@/platform/events/outbox";
 
 /** Notification types people can switch email off for (in-app always shows). */
 export const EMAIL_TYPES = {
@@ -42,23 +43,32 @@ export async function notify(userIds: (string | null | undefined)[], input: Inpu
     fresh = users.filter((u) => !done.has(u.id));
   }
   if (!fresh.length) return;
-  await db.notification.createMany({
-    data: fresh.map((u) => ({ userId: u.id, type: input.type, title: input.title, body: input.body ?? null, url: input.url ?? null, dedupeKey: input.dedupeKey ?? null })),
-    skipDuplicates: true,
+  const emailable = input.email !== false && input.type in EMAIL_TYPES;
+  // In-app rows and queued emails commit together: a retry of the calling event finds them done and skips both.
+  // Only people whose row was really inserted get an email, so two runs racing each other can't email twice.
+  const mailTo = await db.$transaction(async (tx) => {
+    const created = await tx.notification.createManyAndReturn({
+      data: fresh.map((u) => ({ userId: u.id, type: input.type, title: input.title, body: input.body ?? null, url: input.url ?? null, dedupeKey: input.dedupeKey ?? null })),
+      skipDuplicates: true,
+      select: { userId: true },
+    });
+    if (!emailable) return [];
+    const inserted = new Set(created.map((c) => c.userId));
+    const to = fresh.filter((u) => inserted.has(u.id) && ((u.preferences ?? {}) as { email?: Record<string, boolean> }).email?.[input.type] !== false);
+    for (const u of to) {
+      await queueMail(tx, {
+        to: u.email,
+        subject: input.title,
+        html: actionEmail({
+          heading: input.title,
+          intro: input.body ?? "",
+          action: input.url ? { label: "Open in BOS", url: appUrl(input.url) } : undefined,
+          outro: "You can choose which emails you get in Account → Notifications.",
+        }),
+      });
+    }
+    return to;
   });
-  if (input.email === false || !(input.type in EMAIL_TYPES)) return;
-  for (const u of fresh) {
-    const prefs = (u.preferences ?? {}) as { email?: Record<string, boolean> };
-    if (prefs.email?.[input.type] === false) continue;
-    await sendMail({
-      to: u.email,
-      subject: input.title,
-      html: actionEmail({
-        heading: input.title,
-        intro: input.body ?? "",
-        action: input.url ? { label: "Open in BOS", url: appUrl(input.url) } : undefined,
-        outro: "You can choose which emails you get in Account → Notifications.",
-      }),
-    }).catch((e) => console.error("[notify] email failed", e));
-  }
+  // Emails go out with the dispatcher run that is already in progress or the next one (cron or after()).
+  if (mailTo.length) dispatchSoon();
 }

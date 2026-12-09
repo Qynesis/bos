@@ -1153,9 +1153,12 @@ model OutboxEvent {
   attempts    Int       @default(0)
   lastError   String?   @map("last_error")
   processedAt DateTime? @map("processed_at")
+  /// Not picked up before this time: claim lease while running, back-off after a failure.
+  nextAttemptAt DateTime @default(now()) @map("next_attempt_at")
   createdAt   DateTime  @default(now()) @map("created_at")
 
   @@index([processedAt, createdAt])
+  @@index([processedAt, nextAttemptAt])
   @@map("outbox_events")
 }
 

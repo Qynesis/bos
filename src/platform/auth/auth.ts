@@ -5,7 +5,8 @@ import { nextCookies } from "better-auth/next-js";
 import { twoFactor } from "better-auth/plugins";
 import { APIError } from "better-auth/api";
 import { db } from "@/platform/db";
-import { sendMail, actionEmail } from "@/platform/mail";
+import { queueMail, actionEmail } from "@/platform/mail";
+import { dispatchSoon } from "@/platform/events/outbox";
 import { createCredentialUserStandalone } from "./standalone";
 
 const appUrl = (process.env.APP_URL ?? "http://localhost:3200").replace(/\/+$/, "");
@@ -25,7 +26,8 @@ export const auth = betterAuth({
     revokeSessionsOnPasswordReset: true,
     resetPasswordTokenExpiresIn: 60 * 60,
     sendResetPassword: async ({ user, url }) => {
-      void sendMail({
+      // Queued, so a mail relay hiccup means a retry rather than a reset link that never arrives.
+      await queueMail(db, {
         to: user.email,
         subject: "Reset your Qynesis BOS password",
         html: actionEmail({
@@ -34,6 +36,7 @@ export const auth = betterAuth({
           outro: "The link works for one hour. If you did not ask for this, ignore this email.",
         }),
       });
+      dispatchSoon();
     },
   },
   session: {
@@ -41,7 +44,22 @@ export const auth = betterAuth({
     updateAge: 60 * 60 * 24,
     cookieCache: { enabled: true, maxAge: 60 },
   },
-  rateLimit: { enabled: true, storage: "database", window: 60, max: 100, customRules: { "/sign-in/email": { window: 60, max: 8 } } },
+  rateLimit: {
+    enabled: true,
+    storage: "database",
+    window: 60,
+    max: 100,
+    customRules: {
+      "/sign-in/email": { window: 60, max: 8 },
+      // Reset emails and second-step codes are the guessable / spammable endpoints.
+      "/request-password-reset": { window: 15 * 60, max: 5 },
+      "/forget-password": { window: 15 * 60, max: 5 },
+      "/reset-password": { window: 15 * 60, max: 10 },
+      "/two-factor/verify-totp": { window: 5 * 60, max: 10 },
+      "/two-factor/verify-backup-code": { window: 5 * 60, max: 10 },
+      "/change-password": { window: 15 * 60, max: 10 },
+    },
+  },
   databaseHooks: {
     session: {
       create: {
