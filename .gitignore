@@ -15,3 +15,6 @@ src/generated/
 *.log
 .DS_Store
 .playwright-mcp/
+
+# Docker backups on the VPS (compose.yaml backup service)
+/backups

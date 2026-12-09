@@ -61,16 +61,41 @@ services:
     <<: *logging
     image: alpine:3.22
     restart: unless-stopped
-    depends_on: [app]
+    depends_on:
+      app: { condition: service_healthy }
     env_file: [.env]
     command:
       - sh
       - -c
-      - 'while true; do wget -q -O - --header "Authorization: Bearer $$CRON_SECRET" http://app:3200/api/cron/tick || true; echo; sleep 300; done'
+      - 'while true; do wget -q -T 120 -O - --header "Authorization: Bearer $$CRON_SECRET" http://app:3200/api/cron/tick || echo "[cron] tick failed"; echo; sleep 300; done'
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 32m
+    networks: [bos]
+
+  # Nightly database dump + archive of stored files into ${BOS_BACKUP_DIR:-./backups} (see deploy/docker/backup.sh).
+  # Copy that folder off the server; restore with deploy/docker/restore.sh.
+  backup:
+    <<: *logging
+    image: postgres:18-trixie
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      BOS_DB_PASSWORD: ${BOS_DB_PASSWORD:?set BOS_DB_PASSWORD in .env}
+      BOS_BACKUP_KEEP_DAYS: ${BOS_BACKUP_KEEP_DAYS:-14}
+      BOS_BACKUP_HOUR: ${BOS_BACKUP_HOUR:-3}
+      TZ: Asia/Dhaka
+    entrypoint: ["sh", "/deploy/backup.sh"]
+    volumes:
+      - ./deploy/docker:/deploy:ro
+      - ${BOS_BACKUP_DIR:-./backups}:/backups
+      - s3data:/s3data:ro
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
     networks: [bos]
 
   migrate:
