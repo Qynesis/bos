@@ -13,6 +13,10 @@ import { Avatar } from "@/platform/ui/avatar";
 import { Due } from "@/platform/ui/due";
 import { relativeTime, shortDate, toISODate } from "@/platform/lib/dates";
 import * as A from "../actions";
+import { milestoneOptions } from "@/modules/milestones/queries";
+import { TicketMilestonePicker } from "@/modules/milestones/components/milestone-forms";
+import { setTicketMilestoneAction } from "../../projects/milestone-actions";
+import { isClosedMilestone, type MilestoneStatus } from "@/modules/milestones/schema";
 
 export const metadata: Metadata = { title: "Ticket" };
 
@@ -41,6 +45,8 @@ function describe(e: Ev, people: Map<string, string>, users: Map<string, string>
       return "reopened it";
     case "edited":
       return `edited ${Array.isArray(d.fields) ? d.fields.join(", ") : "the ticket"}`;
+    case "milestone":
+      return d.toTitle ? `put it in the milestone “${String(d.toTitle)}”` : `took it out of the milestone “${String(d.fromTitle ?? "")}”`;
     default:
       return e.type;
   }
@@ -63,6 +69,9 @@ export default async function TicketPage({ params }: { params: Promise<{ id: str
   const employeeNames = new Map(employees.map((e) => [e.id, e.fullName]));
   const ref = `${t.project.code}-${t.number}`;
   const closed = t.status === "DONE" || t.status === "REJECTED";
+  const msLocked = Boolean(t.milestone && isClosedMilestone(t.milestone.status as MilestoneStatus));
+  const canPickMilestone = !closed && !msLocked && (t.can.edit || actor.can("projects.update", t.projectId));
+  const msOptions = canPickMilestone ? await milestoneOptions(t.projectId) : [];
 
   return (
     <Page
@@ -181,6 +190,17 @@ export default async function TicketPage({ params }: { params: Promise<{ id: str
               </Link>
             </KV>
             <KV label="Client">{t.project.client.name}</KV>
+            <KV label="Milestone">
+              {canPickMilestone ? (
+                <TicketMilestonePicker value={t.milestone?.id ?? null} options={msOptions} action={setTicketMilestoneAction.bind(null, t.id)} />
+              ) : t.milestone ? (
+                <Link href={`/manage/projects/${t.project.id}/milestones/${t.milestone.id}`} className="text-accent">
+                  {t.milestone.title}
+                </Link>
+              ) : (
+                <span className="text-fg-3">None</span>
+              )}
+            </KV>
           </Group>
         </aside>
       </div>

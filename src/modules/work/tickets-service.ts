@@ -149,6 +149,11 @@ export async function openTicket(actor: Actor, raw: TicketInput) {
   const project = await db.project.findUnique({ where: { id: input.projectId }, select: { id: true, code: true, status: true } });
   if (!project) throw new NotFoundError("Project");
   if (project.status === "CANCELLED" || project.status === "CLOSED") throw new AppError("This project is closed. Reopen it before adding tickets.", "CONFLICT");
+  if (input.milestoneId) {
+    const ms = await db.projectMilestone.findUnique({ where: { id: input.milestoneId }, select: { projectId: true, status: true, title: true } });
+    if (!ms || ms.projectId !== project.id) throw new AppError("Choose a milestone of this project.", "INVALID", { milestoneId: "Choose a milestone of this project." });
+    if (ms.status === "DONE" || ms.status === "CANCELLED") throw new AppError(`“${ms.title}” is closed. Choose an open milestone.`, "INVALID", { milestoneId: "That milestone is closed." });
+  }
 
   const ticket = await db.$transaction(async (tx) => {
     // Lock the project row so two tickets opened at once get distinct numbers.
@@ -170,6 +175,7 @@ export async function openTicket(actor: Actor, raw: TicketInput) {
         status: auto ? "APPROVED" : "OPEN",
         responsibleId: auto ? route!.ownerUserId : null,
         approvedAt: auto ? new Date() : null,
+        milestoneId: input.milestoneId ?? null,
       },
     });
     await event(tx, t.id, actor.userId, "opened", null, { kind: input.kind, priority: input.priority });
@@ -260,6 +266,14 @@ export async function moveTicket(actor: Actor, id: string, to: "IN_PROGRESS" | "
     const res = await tx.ticket.updateMany({ where: { id, status: t.status }, data: { status, closedAt: status === "DONE" ? new Date() : null } });
     if (res.count === 0) throw new AppError("This ticket just changed. Refresh to see the latest.", "CONFLICT");
     await event(tx, id, actor.userId, to === "REOPEN" ? "reopened" : "status", note ?? null, { from: t.status, to: status });
+    // A closed milestone only holds closed work: a reopened ticket leaves it (the milestone's record stays as delivered).
+    if (to === "REOPEN" && t.milestoneId) {
+      const ms = await tx.projectMilestone.findUnique({ where: { id: t.milestoneId }, select: { id: true, title: true, status: true } });
+      if (ms && (ms.status === "DONE" || ms.status === "CANCELLED")) {
+        await tx.ticket.update({ where: { id }, data: { milestoneId: null } });
+        await event(tx, id, actor.userId, "milestone", "Its milestone is already closed, so the reopened ticket left it.", { from: ms.id, to: null, fromTitle: ms.title, toTitle: null });
+      }
+    }
     await markResponded(tx, t, actor.userId);
     await audit(tx, actor.userId, { action: "ticket.status", entity: "ticket", entityId: id, summary: `${t.project.code}-${t.number}: ${ticketStatusLabel[t.status]} → ${ticketStatusLabel[status]}` });
     await emit(tx, "ticket.status_changed", { ticketId: id, status, byUserId: actor.userId });

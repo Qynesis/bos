@@ -9,12 +9,12 @@ export const AUDIT_AREAS = {
   people: { label: "People", entities: ["employee", "department", "designation"] },
   access: { label: "Access and sign-in", entities: ["user", "role"] },
   clients: { label: "Clients", entities: ["client", "intake", "intake_link"] },
-  projects: { label: "Projects", entities: ["project"] },
+  projects: { label: "Projects and milestones", entities: ["project", "milestone"] },
   tickets: { label: "Tickets", entities: ["ticket", "ticket_route"] },
   reports: { label: "Daily reports", entities: ["daily_report"] },
   documents: { label: "Quotations and invoices", entities: ["document", "doc_template", "signatory", "brand_asset"] },
   finance: { label: "Finance", entities: ["ledger_entry", "ledger_category"] },
-  messages: { label: "Messages", entities: ["channel", "message"] },
+  messages: { label: "Messages and announcements", entities: ["channel", "message", "announcement"] },
   settings: { label: "Settings", entities: ["company_settings", "sequence"] },
 } as const;
 export type AuditArea = keyof typeof AUDIT_AREAS;
@@ -44,6 +44,9 @@ async function entityLinks(rows: { entity: string; entityId: string | null }[]) 
   const userIds = ids("user");
   const employees = userIds.length ? await db.employee.findMany({ where: { userId: { in: userIds } }, select: { id: true, userId: true } }) : [];
   const empByUser = new Map(employees.map((e) => [e.userId!, e.id]));
+  const msIds = ids("milestone");
+  const milestones = msIds.length ? await db.projectMilestone.findMany({ where: { id: { in: msIds } }, select: { id: true, projectId: true } }) : [];
+  const msProject = new Map(milestones.map((m) => [m.id, m.projectId]));
   return (entity: string, id: string | null): string | null => {
     if (!id) return null;
     switch (entity) {
@@ -57,6 +60,10 @@ async function entityLinks(rows: { entity: string; entityId: string | null }[]) 
         return `/manage/projects/${id}`;
       case "ticket":
         return `/manage/tickets/${id}`;
+      case "milestone":
+        return msProject.has(id) ? `/manage/projects/${msProject.get(id)}/milestones/${id}` : null;
+      case "announcement":
+        return `/manage/announcements/${id}`;
       case "document":
         return `/manage/documents/${id}`;
       case "ledger_entry":

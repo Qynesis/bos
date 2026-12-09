@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ClipboardList } from "lucide-react";
+import { ClipboardList, Flag } from "lucide-react";
 import { Badge } from "@/platform/ui/badge";
 import { Empty } from "@/platform/ui/empty";
 import { AvatarStack } from "@/platform/ui/avatar";
@@ -47,6 +47,12 @@ export function TicketTable({ rows, showProject = true, empty }: { rows: TicketR
                       {t.project.code}-{t.number}
                     </span>{" "}
                     · {ticketKindLabel[t.kind]}
+                    {t.milestone && (
+                      <span className="whitespace-nowrap">
+                        {" "}
+                        · <Flag className="inline size-3 align-[-1px] text-fg-3" aria-label="Milestone" /> {t.milestone.title}
+                      </span>
+                    )}
                   </span>
                 </Link>
               </td>

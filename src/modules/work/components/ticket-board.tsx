@@ -21,7 +21,7 @@ import {
   type KeyboardCoordinateGetter,
 } from "@dnd-kit/core";
 import { toast } from "sonner";
-import { Loader2, Plus, X } from "lucide-react";
+import { Flag, Loader2, Plus, X } from "lucide-react";
 import type { ActionResult } from "@/platform/action";
 import { AvatarStack } from "@/platform/ui/avatar";
 import { Button } from "@/platform/ui/button";
@@ -288,6 +288,12 @@ function CardBody({ card, status, showProject, pending }: { card: BoardCard; sta
         <span className={cn("line-clamp-3 flex-1 text-body font-medium leading-snug text-fg", done && "text-fg-2")}>{card.title}</span>
         {pending && <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-fg-3" aria-label="Saving" />}
       </span>
+      {card.milestone && (
+        <span className="mt-1.5 flex min-w-0 items-center gap-1 text-footnote text-fg-2" title={`Milestone: ${card.milestone.title}`}>
+          <Flag className="size-3 shrink-0 text-fg-3" aria-label="Milestone" />
+          <span className="truncate">{card.milestone.title}</span>
+        </span>
+      )}
       <span className="mt-2.5 flex items-center gap-2 text-footnote text-fg-2">
         <span className="num whitespace-nowrap">{card.ref}</span>
         <span className="truncate text-fg-3">{ticketKindLabel[card.kind]}</span>

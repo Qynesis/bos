@@ -7,11 +7,14 @@ import { usersWithPermission } from "@/modules/access/queries";
 import { reminderTargets } from "@/modules/reports/queries";
 import { notify } from "@/modules/notifications/notify";
 import { housekeeping, writeSetting } from "@/modules/system/maintenance";
+import { milestoneSweep } from "@/modules/milestones/sweep";
 
 export const dynamic = "force-dynamic";
 
 /** Reminders go out from this hour (Dhaka) on working days; Friday is the weekend. */
 const REMINDER_HOUR = 18;
+/** Milestone starts, "due soon" and "overdue" broadcasts go out from this hour (Dhaka), any day. */
+const MILESTONE_HOUR = 9;
 
 function authorized(req: NextRequest) {
   const secret = env().CRON_SECRET;
@@ -26,7 +29,8 @@ function authorized(req: NextRequest) {
  * Periodic work, safe to call as often as every minute (Vercel cron or the Docker `cron` service):
  * 1. dispatches pending outbox events (the safety net behind after()),
  * 2. after 6 pm Dhaka on working days, reminds people who haven't written today's report (once per day per person),
- * 3. once an hour, removes expired sessions/tokens and old finished rows (modules/system/maintenance.ts).
+ * 3. from 9 am Dhaka, starts milestones whose start date has come and sends "due soon" / "overdue" (once per due date),
+ * 4. once an hour, removes expired sessions/tokens and old finished rows (modules/system/maintenance.ts).
  * Each run is recorded so Settings → System can show when scheduled work last ran.
  */
 export async function GET(req: NextRequest) {
@@ -53,11 +57,19 @@ export async function GET(req: NextRequest) {
       reminded = targets.length;
     }
   }
+  let milestones: Awaited<ReturnType<typeof milestoneSweep>> | null = null;
+  if (Number(parts.hour) >= MILESTONE_HOUR) {
+    milestones = await milestoneSweep().catch((e) => {
+      console.error("[milestones] sweep failed", e);
+      return null;
+    });
+    if (milestones && milestones.started + milestones.dueSoon + milestones.overdue > 0) await dispatchOutbox(200);
+  }
   const cleaned = await housekeeping().catch((e) => {
     console.error("[maintenance] failed", e);
     return null;
   });
   const ms = Date.now() - started;
-  await writeSetting("cron.lastTick", { at: new Date().toISOString(), dispatched, reminded, cleaned, ms });
-  return NextResponse.json({ ok: true, dispatched, reminded, cleaned, ms });
+  await writeSetting("cron.lastTick", { at: new Date().toISOString(), dispatched, reminded, milestones, cleaned, ms });
+  return NextResponse.json({ ok: true, dispatched, reminded, milestones, cleaned, ms });
 }

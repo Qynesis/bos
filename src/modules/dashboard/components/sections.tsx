@@ -8,6 +8,7 @@ import {
   CircleDashed,
   ClipboardCheck,
   FileText,
+  Flag,
   Inbox,
   ListTodo,
   MessageSquare,
@@ -197,12 +198,16 @@ export function MyWork({ tickets, deadlines }: { tickets: Dashboard["myTickets"]
             {deadlines.items.map((d) => {
               const late = (daysUntil(d.date) ?? 0) < 0;
               return (
-                <Link key={d.id} href={`/manage/projects/${d.project.id}`} className="flex items-start gap-3 px-4 py-3 hover:bg-hover">
+                <Link key={d.id} href={d.href} className="flex items-start gap-3 px-4 py-3 hover:bg-hover">
                   <span className={cn("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-[7px] [&_svg]:size-4", late ? "bg-danger text-white" : "bg-press text-fg-2")}>
-                    {late ? <AlertTriangle aria-label="Late" /> : <CalendarClock aria-hidden />}
+                    {late ? <AlertTriangle aria-label="Late" /> : d.milestone ? <Flag aria-label="Milestone" /> : <CalendarClock aria-hidden />}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{d.what}</span>
+                    <span className="flex items-center gap-2">
+                      <span className="truncate font-medium">{d.what}</span>
+                      {d.milestone?.atRisk && <Badge tone="warning">At risk</Badge>}
+                      {d.milestone?.client && <span className="shrink-0 text-subhead text-fg-2">Client delivery</span>}
+                    </span>
                     <span className="block truncate text-subhead text-fg-2">
                       {d.project.code} · {d.project.name}
                       {d.client ? ` · ${d.client}` : ""}

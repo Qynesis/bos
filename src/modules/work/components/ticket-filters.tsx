@@ -39,11 +39,14 @@ export function LayoutSwitch({ base, sp, value, fallback }: { base: string; sp: 
 export function TicketFilterBar({
   people,
   projects,
+  milestones,
   canBeAssigned,
   projectTeamLabel = "Project team",
 }: {
   people: { id: string; name: string; member: boolean }[];
   projects?: { id: string; code: string; name: string }[];
+  /** A project's milestones (project page only). */
+  milestones?: { id: string; title: string }[];
   /** Whether "Assigned to me" makes sense (the viewer has an employee record). */
   canBeAssigned: boolean;
   projectTeamLabel?: string;
@@ -60,6 +63,17 @@ export function TicketFilterBar({
               {p.code} · {p.name}
             </option>
           ))}
+        </ParamSelect>
+      )}
+      {milestones && milestones.length > 0 && (
+        <ParamSelect param="ms" label="Milestone" className="w-48">
+          <option value="">Any milestone</option>
+          {milestones.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.title}
+            </option>
+          ))}
+          <option value="none">Not in a milestone</option>
         </ParamSelect>
       )}
       <ParamSelect param="kind" label="Kind" className="w-36">

@@ -6,7 +6,7 @@ import { dispatchSoon, emit } from "@/platform/events/outbox";
 import { nextNumber } from "@/platform/numbering";
 import { AppError, ForbiddenError, NotFoundError } from "@/platform/errors";
 import { dateOnly, todayISO } from "@/platform/lib/dates";
-import { memberInput, milestoneInput, projectInput, projectStatusLabel, requirementInput, statusChangeInput, type ProjectInput } from "./schema";
+import { memberInput, projectInput, projectStatusLabel, requirementInput, statusChangeInput, type ProjectInput } from "./schema";
 
 function toData(input: ReturnType<typeof projectInput.parse>) {
   return {
@@ -217,48 +217,4 @@ export async function removeRequirement(actor: Actor, id: string) {
 export async function reorderRequirements(actor: Actor, projectId: string, ids: string[]) {
   actor.require("projects.update", projectId);
   await db.$transaction(ids.map((id, i) => db.projectRequirement.updateMany({ where: { id, projectId }, data: { sortOrder: i } })));
-}
-
-// ── Milestones ─────────────────────────────────────────────────────────────
-
-export async function addMilestone(actor: Actor, projectId: string, raw: Record<string, unknown>) {
-  actor.require("projects.update", projectId);
-  const input = milestoneInput.parse(raw);
-  const last = await db.projectMilestone.findFirst({ where: { projectId }, orderBy: { sortOrder: "desc" }, select: { sortOrder: true } });
-  await db.$transaction(async (tx) => {
-    await tx.projectMilestone.create({ data: { projectId, title: input.title, dueOn: input.dueOn ? dateOnly(input.dueOn) : null, sortOrder: (last?.sortOrder ?? -1) + 1 } });
-    await audit(tx, actor.userId, { action: "project.milestone.add", entity: "project", entityId: projectId, summary: `Milestone added: ${input.title}${input.dueOn ? ` (due ${input.dueOn})` : ""}` });
-  });
-}
-
-export async function updateMilestone(actor: Actor, id: string, raw: Record<string, unknown>) {
-  const m = await db.projectMilestone.findUnique({ where: { id } });
-  if (!m) throw new NotFoundError("Milestone");
-  actor.require("projects.update", m.projectId);
-  const input = milestoneInput.parse(raw);
-  const data = { title: input.title, dueOn: input.dueOn ? dateOnly(input.dueOn) : null };
-  await db.$transaction(async (tx) => {
-    await tx.projectMilestone.update({ where: { id }, data });
-    await audit(tx, actor.userId, { action: "project.milestone.update", entity: "project", entityId: m.projectId, summary: `Milestone edited: ${input.title}`, data: diff(m, data) });
-  });
-}
-
-export async function toggleMilestone(actor: Actor, id: string, done: boolean) {
-  const m = await db.projectMilestone.findUnique({ where: { id } });
-  if (!m) throw new NotFoundError("Milestone");
-  actor.require("projects.update", m.projectId);
-  await db.$transaction(async (tx) => {
-    await tx.projectMilestone.update({ where: { id }, data: { doneAt: done ? new Date() : null } });
-    await audit(tx, actor.userId, { action: done ? "project.milestone.done" : "project.milestone.reopen", entity: "project", entityId: m.projectId, summary: `${done ? "Reached" : "Reopened"}: ${m.title}` });
-  });
-}
-
-export async function removeMilestone(actor: Actor, id: string) {
-  const m = await db.projectMilestone.findUnique({ where: { id } });
-  if (!m) throw new NotFoundError("Milestone");
-  actor.require("projects.update", m.projectId);
-  await db.$transaction(async (tx) => {
-    await tx.projectMilestone.delete({ where: { id } });
-    await audit(tx, actor.userId, { action: "project.milestone.remove", entity: "project", entityId: m.projectId, summary: `Milestone removed: ${m.title}` });
-  });
 }

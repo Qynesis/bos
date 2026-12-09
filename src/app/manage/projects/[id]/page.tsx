@@ -7,7 +7,13 @@ import { employeeOptions, getProject, projectActivity, projectRoleOptions, userN
 import { clientOptions } from "@/modules/clients/queries";
 import { projectPriorityLabel, projectStatusLabel, projectStatusTone } from "@/modules/projects/schema";
 import { EditProjectButton } from "@/modules/projects/components/project-forms";
-import { MilestonesList, RequirementsList, StatusButton, TeamList } from "@/modules/projects/components/project-parts";
+import { RequirementsList, StatusButton, TeamList } from "@/modules/projects/components/project-parts";
+import { milestoneFilterOptions, ownerOptions, projectMilestones, unplannedTicketCount } from "@/modules/milestones/queries";
+import { MilestoneCardView, Roadmap } from "@/modules/milestones/components/display";
+import { NewMilestoneButton } from "@/modules/milestones/components/milestone-forms";
+import { createMilestoneAction } from "../milestone-actions";
+import { Empty } from "@/platform/ui/empty";
+import { Flag } from "lucide-react";
 import { Page } from "@/platform/ui/page";
 import { Group, KV } from "@/platform/ui/group";
 import { Badge } from "@/platform/ui/badge";
@@ -40,7 +46,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: p ? `${p.name} · ${p.code}` : "Project" };
 }
 
-const TABS = ["overview", "requirements", "team", "tickets", "documents", "finance", "activity"] as const;
+const TABS = ["overview", "milestones", "requirements", "team", "tickets", "documents", "finance", "activity"] as const;
 type Tab = (typeof TABS)[number];
 
 export default async function ProjectPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
@@ -64,18 +70,32 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
     tab === "activity" || tab === "overview" ? projectActivity(id, tab === "activity" ? 200 : 8) : Promise.resolve([]),
   ]);
   const names = await userNames(activity.map((a) => a.actorId));
+  const today = todayISO();
+  const [milestones, owners, unplanned] =
+    tab === "overview" || tab === "milestones"
+      ? await Promise.all([
+          projectMilestones(id),
+          tab === "milestones" && canEdit ? ownerOptions(id) : Promise.resolve([]),
+          tab === "milestones" ? unplannedTicketCount(id) : Promise.resolve(0),
+        ])
+      : [[], [], 0];
+  const msHref = (mid: string) => `${base}/milestones/${mid}`;
+  const openMilestones = milestones.filter((m) => m.status === "PLANNED" || m.status === "IN_PROGRESS");
+  const closedMilestones = milestones.filter((m) => m.status === "DONE" || m.status === "CANCELLED");
+  const canPlan = canEdit && !done;
   const layout: TicketLayout = sp.layout === "table" ? "table" : "board";
-  const ticketFilters = { projectId: id, kind: sp.kind, q: sp.q, who: sp.who };
-  const [tickets, closedTickets, board, ticketPeople] =
+  const ticketFilters = { projectId: id, kind: sp.kind, q: sp.q, who: sp.who, ms: sp.ms };
+  const [tickets, closedTickets, board, ticketPeople, msFilter] =
     tab === "tickets"
       ? await Promise.all([
           layout === "table" ? listTickets(actor, { view: "all", ...ticketFilters }) : [],
           layout === "table" ? listTickets(actor, { view: "closed", ...ticketFilters }) : [],
           layout === "board" ? boardTickets(actor, { scope: "all", ...ticketFilters }) : null,
           assigneeFilterOptions(id),
+          milestoneFilterOptions(id),
         ])
-      : [[], [], null, []];
-  const ticketsFiltered = Boolean(sp.kind || sp.q || sp.who);
+      : [[], [], null, [], []];
+  const ticketsFiltered = Boolean(sp.kind || sp.q || sp.who || sp.ms);
   const canAddTicket = actor.can("tickets.create", id) && p.status !== "CANCELLED" && p.status !== "CLOSED";
   const canDocs = actor.can("documents.view", id);
   const [docs, docOpts, docTemplates] =
@@ -161,6 +181,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
         value={tab}
         options={[
           { value: "overview", label: "Overview", href: base },
+          { value: "milestones", label: "Milestones", count: p.milestones.filter((m) => m.status === "PLANNED" || m.status === "IN_PROGRESS").length || undefined, href: `${base}?tab=milestones` },
           { value: "requirements", label: "Requirements", count: p.requirements.length, href: `${base}?tab=requirements` },
           { value: "team", label: "Team", count: p.members.length, href: `${base}?tab=team` },
           { value: "tickets", label: "Tickets", count: p._count.tickets, href: `${base}?tab=tickets` },
@@ -193,14 +214,23 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
               <KV label="Priority">{projectPriorityLabel[p.priority]}</KV>
               {p.canSeeMoney && <KV label="Contract value">{p.contractMinor !== null ? <span className="num">{formatMoney(p.contractMinor, p.currency)}</span> : "Set when a quotation is accepted"}</KV>}
             </Group>
-            <MilestonesList
-              items={p.milestones.map((m) => ({ id: m.id, title: m.title, dueOn: toISODate(m.dueOn), doneAt: m.doneAt?.toISOString() ?? null }))}
-              canEdit={canEdit}
-              addAction={A.addMilestoneAction.bind(null, id)}
-              updateAction={A.updateMilestoneAction}
-              removeAction={A.removeMilestoneAction}
-              toggleAction={A.toggleMilestoneAction}
-            />
+            <Group
+              title="Milestones"
+              action={
+                <Link href={`${base}?tab=milestones`} className="text-subhead text-accent">
+                  {milestones.length ? "See all" : canPlan ? "Plan one" : ""}
+                </Link>
+              }
+              bodyClassName="border-0 bg-transparent"
+            >
+              {milestones.length === 0 ? (
+                <p className="rounded-group border border-separator bg-surface px-4 py-4 text-body text-fg-2">No milestones yet. Break the work into goals with dates, so everyone sees what&apos;s next.</p>
+              ) : milestones.some((m) => m.dueOn && m.status !== "CANCELLED") ? (
+                <Roadmap items={milestones} today={today} hrefFor={msHref} />
+              ) : (
+                <p className="rounded-group border border-separator bg-surface px-4 py-4 text-body text-fg-2">{milestones.length} milestone{milestones.length === 1 ? "" : "s"} without due dates yet.</p>
+              )}
+            </Group>
           </div>
           <div className="space-y-8">
             <Group title="Client">
@@ -264,6 +294,56 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
         </div>
       )}
 
+      {tab === "milestones" && (
+        <div className="space-y-8">
+          <div className="flex flex-wrap items-end justify-between gap-3 px-4">
+            <div>
+              <h2 className="text-headline font-semibold">Milestones</h2>
+              <p className="mt-0.5 text-subhead text-fg-2">
+                {milestones.length
+                  ? `${closedMilestones.filter((m) => m.status === "DONE").length} of ${milestones.filter((m) => m.status !== "CANCELLED").length} done${unplanned ? ` · ${unplanned} open ticket${unplanned === 1 ? "" : "s"} not in a milestone` : ""}`
+                  : "Goals with a date and an owner. Tickets and requirements count towards them."}
+                {unplanned > 0 && milestones.length > 0 && (
+                  <>
+                    {" "}
+                    <Link href={`${base}?tab=tickets&layout=table&ms=none`} className="text-accent">
+                      Show them
+                    </Link>
+                  </>
+                )}
+              </p>
+            </div>
+            {canPlan && <NewMilestoneButton action={createMilestoneAction.bind(null, id)} owners={owners} hrefBase={`${base}/milestones`} />}
+          </div>
+          {milestones.length === 0 ? (
+            <Empty icon={<Flag />} title="No milestones yet">
+              {canPlan ? "Plan the first one: what it delivers, who owns it and when it's due. The team is told as it starts, gets close, slips or lands." : "The project's leads plan milestones here."}
+            </Empty>
+          ) : (
+            <>
+              <Roadmap items={milestones} today={today} hrefFor={msHref} />
+              {openMilestones.length > 0 && (
+                <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+                  {openMilestones.map((m) => (
+                    <MilestoneCardView key={m.id} m={m} href={msHref(m.id)} today={today} />
+                  ))}
+                </div>
+              )}
+              {closedMilestones.length > 0 && (
+                <section>
+                  <h3 className="px-4 pb-2 text-subhead font-semibold text-fg-2">Finished</h3>
+                  <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+                    {closedMilestones.map((m) => (
+                      <MilestoneCardView key={m.id} m={m} href={msHref(m.id)} today={today} />
+                    ))}
+                  </div>
+                </section>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
       {tab === "requirements" && (
         <RequirementsList
           items={p.requirements.map((r) => ({ id: r.id, title: r.title, detail: r.detail, acceptance: r.acceptance, done: r.done }))}
@@ -293,9 +373,9 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
           <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
             <div className="flex flex-wrap items-center gap-2">
               <LayoutSwitch base={base} sp={sp} value={layout} fallback="board" />
-              <TicketFilterBar people={ticketPeople} canBeAssigned={Boolean(actor.employeeId)} />
+              <TicketFilterBar people={ticketPeople} milestones={msFilter} canBeAssigned={Boolean(actor.employeeId)} />
             </div>
-            {canAddTicket && <NewTicketButton action={openTicketAction} projects={[]} projectId={id} />}
+            {canAddTicket && <NewTicketButton action={openTicketAction} projects={[]} projectId={id} milestones={msFilter.filter((m) => m.open)} />}
           </div>
           {board ? (
             <TicketBoard

@@ -19,7 +19,7 @@ export async function writeSetting(key: string, value: Prisma.InputJsonValue) {
   await db.systemSetting.upsert({ where: { key }, create: { key, value }, update: { value } });
 }
 
-export type TickRecord = { at: string; dispatched: number; reminded: number; cleaned: Record<string, number> | null; ms: number };
+export type TickRecord = { at: string; dispatched: number; reminded: number; milestones?: { started: number; dueSoon: number; overdue: number } | null; cleaned: Record<string, number> | null; ms: number };
 
 /**
  * Removes expired and finished rows that only grow: expired sign-in sessions and reset tokens, old rate-limit

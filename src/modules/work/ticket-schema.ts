@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { optDate, optStr, reqStr } from "@/platform/lib/zod";
+import { optDate, optStr, optUuid, reqStr } from "@/platform/lib/zod";
 
 export const TICKET_KINDS = ["TASK", "ISSUE", "CHANGE_REQUEST", "SUPPORT"] as const;
 export type TicketKind = (typeof TICKET_KINDS)[number];
@@ -33,10 +33,12 @@ export const ticketInput = z.object({
   body: optStr(20000),
   priority: z.coerce.number().int().min(1).max(3).default(2),
   dueOn: optDate,
+  /** Optional milestone of the same project (open ones only). */
+  milestoneId: optUuid,
 });
 export type TicketInput = z.input<typeof ticketInput>;
 
-export const ticketEditInput = ticketInput.omit({ projectId: true });
+export const ticketEditInput = ticketInput.omit({ projectId: true, milestoneId: true });
 
 export const commentInput = z.object({ body: reqStr("Comment", 20000) });
 

@@ -83,8 +83,15 @@ export async function getProject(actor: Actor, id: string) {
 }
 export type ProjectDetail = NonNullable<Awaited<ReturnType<typeof getProject>>>;
 
+/** The project's own changes and its milestones' changes, newest first. */
 export async function projectActivity(id: string, take = 30) {
-  return db.auditLog.findMany({ where: { entity: "project", entityId: id }, orderBy: { createdAt: "desc" }, take, select: { id: true, actorId: true, summary: true, action: true, createdAt: true } });
+  const ms = await db.projectMilestone.findMany({ where: { projectId: id }, select: { id: true } });
+  return db.auditLog.findMany({
+    where: { OR: [{ entity: "project", entityId: id }, ...(ms.length ? [{ entity: "milestone", entityId: { in: ms.map((m) => m.id) } }] : [])] },
+    orderBy: { createdAt: "desc" },
+    take,
+    select: { id: true, actorId: true, summary: true, action: true, createdAt: true },
+  });
 }
 
 export async function projectOptions(actor: Actor) {

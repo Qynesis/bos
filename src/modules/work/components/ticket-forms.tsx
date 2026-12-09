@@ -51,12 +51,15 @@ export function NewTicketButton({
   action,
   projects,
   projectId,
+  milestones,
   label = "New ticket",
   size = "sm",
 }: {
   action: FormAction<{ id: string; status: string }>;
   projects: { id: string; code: string; name: string }[];
   projectId?: string;
+  /** Open milestones of the fixed project: the new ticket can count towards one. */
+  milestones?: { id: string; title: string }[];
   label?: string;
   size?: "sm" | "md";
 }) {
@@ -92,6 +95,18 @@ export function NewTicketButton({
         </F>
       )}
       <TicketFields />
+      {milestones && milestones.length > 0 && (
+        <F name="milestoneId" label="Milestone" optional hint="The goal this ticket counts towards">
+          <Select id="milestoneId" name="milestoneId" defaultValue="">
+            <option value="">No milestone</option>
+            {milestones.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.title}
+              </option>
+            ))}
+          </Select>
+        </F>
+      )}
     </FormSheet>
   );
 }

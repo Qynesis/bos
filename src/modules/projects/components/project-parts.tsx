@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Flag, GripVertical, MoreHorizontal, Pencil, Plus, Trash2, UserMinus, UserPlus } from "lucide-react";
+import { GripVertical, MoreHorizontal, Pencil, Plus, Trash2, UserMinus, UserPlus } from "lucide-react";
 import type { ActionResult } from "@/platform/action";
 import { Button } from "@/platform/ui/button";
 import { Checkbox, Menu, MenuContent, MenuItem, MenuTrigger } from "@/platform/ui/controls";
@@ -13,7 +13,6 @@ import { Input, Select, Textarea } from "@/platform/ui/input";
 import { ConfirmAction, F, FormSheet, type FormAction } from "@/platform/ui/form";
 import { Avatar } from "@/platform/ui/avatar";
 import { Badge } from "@/platform/ui/badge";
-import { Due } from "@/platform/ui/due";
 import { Dialog } from "@/platform/ui/sheet";
 import { cn } from "@/platform/ui/cn";
 import { PROJECT_STATUSES, projectStatusLabel } from "../schema";
@@ -217,123 +216,6 @@ export function RequirementsList({
             </SortableContext>
           </DndContext>
         </div>
-      )}
-    </section>
-  );
-}
-
-// ── Milestones ─────────────────────────────────────────────────────────────
-
-type Milestone = { id: string; title: string; dueOn: string | null; doneAt: string | null };
-
-function MilestoneFields({ m }: { m?: Milestone }) {
-  return (
-    <>
-      <F name="title" label="Milestone">
-        <Input id="title" name="title" defaultValue={m?.title ?? ""} required autoFocus placeholder="e.g. Design approved" />
-      </F>
-      <F name="dueOn" label="Due" optional>
-        <Input id="dueOn" name="dueOn" type="date" defaultValue={m?.dueOn ?? ""} />
-      </F>
-    </>
-  );
-}
-
-export function MilestonesList({
-  items,
-  canEdit,
-  addAction,
-  updateAction,
-  removeAction,
-  toggleAction,
-}: {
-  items: Milestone[];
-  canEdit: boolean;
-  addAction: FormAction<void>;
-  updateAction: (id: string, form: FormData) => Promise<ActionResult<void>>;
-  removeAction: (id: string) => Promise<ActionResult<void>>;
-  toggleAction: (id: string, done: boolean) => Promise<ActionResult<void>>;
-}) {
-  const router = useRouter();
-  const [, start] = useTransition();
-  const [list, setList] = useOptimistic(items);
-  const [editing, setEditing] = useState<Milestone | null>(null);
-  return (
-    <section>
-      <div className="flex items-end justify-between gap-3 px-4 pb-2">
-        <h2 className="text-headline font-semibold">Milestones</h2>
-        {canEdit && (
-          <FormSheet
-            title="Add milestone"
-            trigger={
-              <Button size="sm" variant="plain">
-                <Plus /> Add
-              </Button>
-            }
-            action={addAction}
-            submitLabel="Add milestone"
-          >
-            <MilestoneFields />
-          </FormSheet>
-        )}
-      </div>
-      <div className="inset-rows overflow-hidden rounded-group border border-separator bg-surface">
-        {list.length === 0 ? (
-          <p className="px-4 py-4 text-body text-fg-2">No milestones yet. Add the checkpoints you agreed with the client.</p>
-        ) : (
-          list.map((m) => (
-            <div key={m.id} className="flex items-center gap-3 px-4 py-3">
-              <Checkbox
-                checked={Boolean(m.doneAt)}
-                disabled={!canEdit}
-                aria-label={m.doneAt ? `Mark “${m.title}” not reached` : `Mark “${m.title}” reached`}
-                onCheckedChange={(v) =>
-                  start(async () => {
-                    setList(list.map((x) => (x.id === m.id ? { ...x, doneAt: v ? new Date().toISOString() : null } : x)));
-                    const res = await toggleAction(m.id, v === true);
-                    if (!res.ok) toast.error(res.error);
-                    router.refresh();
-                  })
-                }
-              />
-              <Flag className={cn("size-4 shrink-0", m.doneAt ? "text-success" : "text-fg-3")} aria-hidden />
-              <span className={cn("min-w-0 flex-1 text-body", m.doneAt && "text-fg-2 line-through decoration-fg-3")}>{m.title}</span>
-              <Due date={m.dueOn} done={Boolean(m.doneAt)} className="text-right" />
-              {canEdit && (
-                <Menu>
-                  <MenuTrigger asChild>
-                    <Button size="icon-sm" variant="ghost" aria-label={`Options for ${m.title}`}>
-                      <MoreHorizontal />
-                    </Button>
-                  </MenuTrigger>
-                  <MenuContent>
-                    <MenuItem onSelect={() => setEditing(m)}>
-                      <Pencil /> Edit
-                    </MenuItem>
-                    <MenuItem
-                      destructive
-                      onSelect={() =>
-                        start(async () => {
-                          const res = await removeAction(m.id);
-                          if (res.ok) toast.success("Milestone removed");
-                          else toast.error(res.error);
-                          router.refresh();
-                        })
-                      }
-                    >
-                      <Trash2 /> Remove
-                    </MenuItem>
-                  </MenuContent>
-                </Menu>
-              )}
-            </div>
-          ))
-        )}
-      </div>
-      {editing && (
-        <FormSheet open onOpenChange={(o) => !o && setEditing(null)} title="Edit milestone" action={updateAction.bind(null, editing.id)} submitLabel="Save">
-          <MilestoneFields m={editing} />
-        </FormSheet>
       )}
     </section>
   );

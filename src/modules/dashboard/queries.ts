@@ -80,18 +80,19 @@ async function upcomingDeadlines(actor: Actor, today: string) {
       select: { id: true, code: true, name: true, internalDeliveryOn: true, clientDeliveryOn: true, client: { select: { name: true } } },
     }),
     db.projectMilestone.findMany({
-      where: { doneAt: null, dueOn: { lte: until }, project: scope },
-      select: { id: true, title: true, dueOn: true, project: { select: { id: true, code: true, name: true } } },
+      where: { status: { in: ["PLANNED", "IN_PROGRESS"] }, dueOn: { lte: until }, project: scope },
+      select: { id: true, title: true, dueOn: true, kind: true, atRisk: true, project: { select: { id: true, code: true, name: true } } },
     }),
   ]);
-  type Item = { id: string; date: Date; what: string; project: { id: string; code: string; name: string }; client?: string };
+  type Item = { id: string; date: Date; what: string; project: { id: string; code: string; name: string }; client?: string; href: string; milestone?: { atRisk: boolean; client: boolean } };
   const items: Item[] = [];
   for (const p of projects) {
     const project = { id: p.id, code: p.code, name: p.name };
-    if (p.internalDeliveryOn && p.internalDeliveryOn <= until) items.push({ id: `${p.id}:internal`, date: p.internalDeliveryOn, what: "Internal delivery", project, client: p.client.name });
-    if (p.clientDeliveryOn && p.clientDeliveryOn <= until) items.push({ id: `${p.id}:client`, date: p.clientDeliveryOn, what: "Delivery to client", project, client: p.client.name });
+    if (p.internalDeliveryOn && p.internalDeliveryOn <= until) items.push({ id: `${p.id}:internal`, date: p.internalDeliveryOn, what: "Internal delivery", project, client: p.client.name, href: `/manage/projects/${p.id}` });
+    if (p.clientDeliveryOn && p.clientDeliveryOn <= until) items.push({ id: `${p.id}:client`, date: p.clientDeliveryOn, what: "Delivery to client", project, client: p.client.name, href: `/manage/projects/${p.id}` });
   }
-  for (const m of milestones) items.push({ id: m.id, date: m.dueOn!, what: m.title, project: m.project });
+  for (const m of milestones)
+    items.push({ id: m.id, date: m.dueOn!, what: m.title, project: m.project, href: `/manage/projects/${m.project.id}/milestones/${m.id}`, milestone: { atRisk: m.atRisk, client: m.kind === "CLIENT" } });
   items.sort((a, b) => a.date.getTime() - b.date.getTime());
   return { items: items.slice(0, 8), more: Math.max(0, items.length - 8) };
 }

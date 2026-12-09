@@ -44,7 +44,15 @@ export function viewWhere(actor: Actor, view: TicketView): Prisma.TicketWhereInp
   }
 }
 
-export type TicketFilters = { projectId?: string; kind?: string; q?: string; /** "me", "none" or an employee id */ who?: string };
+export type TicketFilters = {
+  projectId?: string;
+  kind?: string;
+  q?: string;
+  /** "me", "none" or an employee id */
+  who?: string;
+  /** A milestone id, or "none" for tickets outside any milestone. */
+  ms?: string;
+};
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -52,6 +60,8 @@ function filterWhere(actor: Actor, f: TicketFilters): Prisma.TicketWhereInput[] 
   const and: Prisma.TicketWhereInput[] = [];
   if (f.projectId && UUID.test(f.projectId)) and.push({ projectId: f.projectId });
   if (f.kind && (TICKET_KINDS as readonly string[]).includes(f.kind)) and.push({ kind: f.kind as TicketKind });
+  if (f.ms === "none") and.push({ milestoneId: null });
+  else if (f.ms && UUID.test(f.ms)) and.push({ milestoneId: f.ms });
   if (f.who === "me") and.push({ assignees: { some: { employee: { userId: actor.userId } } } });
   else if (f.who === "none") and.push({ assignees: { none: {} } });
   else if (f.who && UUID.test(f.who)) and.push({ assignees: { some: { employeeId: f.who } } });
@@ -82,6 +92,7 @@ export async function listTickets(actor: Actor, f: TicketFilters & { view: Ticke
       createdAt: true,
       responsibleId: true,
       project: { select: { id: true, code: true, name: true } },
+      milestone: { select: { id: true, title: true } },
       assignees: { select: { employee: { select: { fullName: true } } } },
     },
   });
@@ -108,6 +119,7 @@ export async function getTicket(actor: Actor, id: string) {
       assignees: { include: { employee: { select: { id: true, fullName: true, userId: true, designation: { select: { name: true } } } } } },
       events: { orderBy: { createdAt: "asc" } },
       route: { select: { id: true, kind: true, projectId: true, autoApprove: true } },
+      milestone: { select: { id: true, title: true, status: true, dueOn: true } },
     },
   });
   if (!t || !canReadTicket(actor, t)) return null;
@@ -171,6 +183,7 @@ export async function boardTickets(actor: Actor, f: TicketFilters & { scope: Boa
     openedById: true,
     responsibleId: true,
     project: { select: { id: true, code: true, name: true } },
+    milestone: { select: { id: true, title: true } },
     assignees: { orderBy: { createdAt: "asc" }, select: { employee: { select: { fullName: true, userId: true } } } },
   } satisfies Prisma.TicketSelect;
   const [active, done, doneTotal] = await Promise.all([
@@ -187,6 +200,7 @@ export async function boardTickets(actor: Actor, f: TicketFilters & { scope: Boa
     priority: t.priority,
     dueOn: t.dueOn ? t.dueOn.toISOString().slice(0, 10) : null,
     project: t.project,
+    milestone: t.milestone,
     assignees: t.assignees.map((a) => a.employee.fullName),
     can: ticketAbilities(actor, t),
   }));

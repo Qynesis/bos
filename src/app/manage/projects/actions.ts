@@ -62,23 +62,3 @@ export async function reorderRequirementsAction(projectId: string, ids: string[]
   const actor = await requireActor();
   return runAction(() => projects.reorderRequirements(actor, projectId, ids));
 }
-
-export async function addMilestoneAction(projectId: string, form: FormData) {
-  const actor = await requireActor();
-  return runAction(() => projects.addMilestone(actor, projectId, formToObject(form)), "Milestone added");
-}
-
-export async function updateMilestoneAction(id: string, form: FormData) {
-  const actor = await requireActor();
-  return runAction(() => projects.updateMilestone(actor, id, formToObject(form)), "Milestone saved");
-}
-
-export async function toggleMilestoneAction(id: string, done: boolean) {
-  const actor = await requireActor();
-  return runAction(() => projects.toggleMilestone(actor, id, done));
-}
-
-export async function removeMilestoneAction(id: string) {
-  const actor = await requireActor();
-  return runAction(() => projects.removeMilestone(actor, id), "Milestone removed");
-}

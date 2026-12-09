@@ -52,8 +52,6 @@ export const memberInput = z.object({
   fromOn: optDate,
 });
 
-export const milestoneInput = z.object({ title: reqStr("Milestone", 200), dueOn: optDate });
-
 export const statusChangeInput = z.object({
   status: z.enum(PROJECT_STATUSES),
   note: optStr(1000),
