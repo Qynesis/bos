@@ -6,6 +6,8 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["tests/**/*.test.ts", "src/**/*.test.ts"],
+    // Database tests have their own config (pnpm test:int) that points them at bos_test.
+    exclude: ["tests/integration/**", "node_modules/**"],
     setupFiles: ["tests/setup.ts"],
     fileParallelism: false,
     testTimeout: 30_000,
