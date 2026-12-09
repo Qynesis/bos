@@ -33,6 +33,7 @@ import {
 import { authClient } from "@/platform/auth/client";
 import { Avatar } from "../avatar";
 import { cn } from "../cn";
+import { Wordmark } from "../wordmark";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../controls";
 import { activeNav, PINNED, type BadgeKey, type NavModule, type NavSection } from "./nav";
 
@@ -473,13 +474,8 @@ function UserMenu({ user, canClientMode }: { user: { name: string; email: string
 
 function Brand() {
   return (
-    <Link href="/manage" className="flex h-12 items-center gap-2.5 px-3">
-      <svg viewBox="0 0 64 64" className="size-8" aria-hidden>
-        <rect width="64" height="64" rx="15" className="fill-fg" />
-        <circle cx="31" cy="31" r="14.5" fill="none" strokeWidth="7" className="stroke-bg" />
-        <path d="M37 37l10.5 10.5" strokeWidth="7" strokeLinecap="round" className="stroke-bg" />
-      </svg>
-      <span className="text-headline font-bold tracking-tight">Qynesis</span>
+    <Link href="/manage" aria-label="Qynesis home" className="flex h-12 items-center px-3">
+      <Wordmark className="h-[18px]" />
     </Link>
   );
 }
