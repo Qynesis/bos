@@ -20,6 +20,16 @@ export type EventMap = {
   "ledger.recorded": { entryId: string };
   "message.posted": { messageId: string; mentions: string[] };
   "reports.daily_reminder": { date: string };
+  /** A milestone moved (modules/milestones): broadcast to the project's team and its channel. byUserId null = the cron. */
+  "milestone.changed": {
+    milestoneId: string;
+    change: "started" | "due_soon" | "overdue" | "rescheduled" | "at_risk" | "back_on_track" | "done" | "cancelled" | "reopened" | "owner_set";
+    byUserId: string | null;
+    note: string | null;
+    from: string | null;
+    to: string | null;
+  };
+  "announcement.posted": { announcementId: string };
   /** One email. Sent by the dispatcher so an SMTP outage means a retry, not a lost message. */
   "mail.send": { to: string; subject: string; html: string; text?: string };
 };

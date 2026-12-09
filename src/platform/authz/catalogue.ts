@@ -55,6 +55,12 @@ export const PERMISSION_GROUPS = [
       { key: "reports.daily.view_team", label: "See everyone's daily reports" },
       { key: "messages.use", label: "Use team messages" },
       { key: "messages.channels.manage", label: "Create and manage channels", description: "Company groups, announcements, formal channels" },
+      {
+        key: "announcements.post",
+        label: "Post announcements",
+        description: "To everyone or a department (company-wide), or to a project's team (on that project). Can see who hasn't read them.",
+        projectScoped: true,
+      },
     ],
   },
   {
@@ -153,6 +159,7 @@ export const DEFAULT_ROLES: readonly DefaultRole[] = [
       "access.roles.manage",
       "reports.daily.view_team",
       "messages.channels.manage",
+      "announcements.post",
       "audit.view",
     ],
   },
@@ -184,6 +191,7 @@ export const DEFAULT_ROLES: readonly DefaultRole[] = [
       "documents.quote.create",
       "documents.invoice.create",
       "documents.issue",
+      "announcements.post",
     ],
   },
   {
@@ -251,6 +259,7 @@ export const DEFAULT_ROLES: readonly DefaultRole[] = [
       "tickets.routing.manage",
       "documents.view",
       "documents.quote.create",
+      "announcements.post",
     ],
   },
   {

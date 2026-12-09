@@ -30,16 +30,18 @@ model User {
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
-  sessions        Session[]
-  accounts        Account[]
-  twoFactors      TwoFactor[]
-  employee        Employee?
-  roleAssignments RoleAssignment[]    @relation("RoleAssignmentUser")
-  overrides       PermissionOverride[] @relation("OverrideUser")
-  notifications   Notification[]
-  messages        Message[]
-  channelReads    ChannelRead[]
-  channelMembers  ChannelMember[]
+  sessions          Session[]
+  accounts          Account[]
+  twoFactors        TwoFactor[]
+  employee          Employee?
+  roleAssignments   RoleAssignment[]     @relation("RoleAssignmentUser")
+  overrides         PermissionOverride[] @relation("OverrideUser")
+  notifications     Notification[]
+  messages          Message[]
+  channelReads      ChannelRead[]
+  channelMembers    ChannelMember[]
+  announcements     Announcement[]
+  announcementReads AnnouncementRead[]
 
   @@map("users")
 }
@@ -136,32 +138,33 @@ model Invitation {
 
 /// Singleton row (id = 1). Qynesis is the implicit company: no tenant/company ids on other tables.
 model CompanySettings {
-  id                 Int      @id @default(1)
-  name               String   @default("Qynesis")
-  legalName          String?  @map("legal_name")
-  tagline            String?
-  email              String?
-  phone              String?
-  website            String?
-  address            String?
-  defaultCurrency    String   @default("BDT") @map("default_currency") @db.Char(3)
-  timezone           String   @default("Asia/Dhaka")
-  logoAssetId        String?  @map("logo_asset_id") @db.Uuid
+  id               Int      @id @default(1)
+  name             String   @default("Qynesis")
+  legalName        String?  @map("legal_name")
+  tagline          String?
+  email            String?
+  phone            String?
+  website          String?
+  address          String?
+  defaultCurrency  String   @default("BDT") @map("default_currency") @db.Char(3)
+  timezone         String   @default("Asia/Dhaka")
+  logoAssetId      String?  @map("logo_asset_id") @db.Uuid
   /// Global feature switches, e.g. { "messaging": true }. Per-person access is the permission matrix.
-  features           Json     @default("{}")
+  features         Json     @default("{}")
   /// Defaults new quotations start from (payment terms text, notes, validity days).
-  documentDefaults   Json     @default("{}") @map("document_defaults")
-  updatedAt          DateTime @updatedAt @map("updated_at")
+  documentDefaults Json     @default("{}") @map("document_defaults")
+  updatedAt        DateTime @updatedAt @map("updated_at")
 
   @@map("company_settings")
 }
 
 model Department {
-  id        String     @id @default(uuid(7)) @db.Uuid
-  name      String     @unique
-  archived  Boolean    @default(false)
-  employees Employee[]
-  createdAt DateTime   @default(now()) @map("created_at")
+  id            String         @id @default(uuid(7)) @db.Uuid
+  name          String         @unique
+  archived      Boolean        @default(false)
+  employees     Employee[]
+  announcements Announcement[]
+  createdAt     DateTime       @default(now()) @map("created_at")
 
   @@map("departments")
 }
@@ -256,16 +259,17 @@ model Employee {
   createdAt        DateTime       @default(now()) @map("created_at")
   updatedAt        DateTime       @updatedAt @map("updated_at")
 
-  invitations        Invitation[]
-  compensation       CompensationRecord[]
-  projectMembers     ProjectMember[]
-  ticketAssignments  TicketAssignee[]
-  dailyReports       DailyReport[]
-  ownedClients       Client[]            @relation("ClientOwner")
-  signatory          Signatory?
-  staffAllocations   StaffAllocation[]
-  ledgerEntries      LedgerEntry[]
-  ticketRoutes       TicketRoute[]       @relation("TicketRouteAssignee")
+  invitations       Invitation[]
+  compensation      CompensationRecord[]
+  projectMembers    ProjectMember[]
+  ticketAssignments TicketAssignee[]
+  ownedMilestones   ProjectMilestone[]
+  dailyReports      DailyReport[]
+  ownedClients      Client[]             @relation("ClientOwner")
+  signatory         Signatory?
+  staffAllocations  StaffAllocation[]
+  ledgerEntries     LedgerEntry[]
+  ticketRoutes      TicketRoute[]        @relation("TicketRouteAssignee")
 
   @@index([status])
   @@map("employees")
@@ -327,13 +331,13 @@ model RolePermission {
 
 /// Company-wide role held by a user. Project responsibilities live in ProjectMember.
 model RoleAssignment {
-  id          String   @id @default(uuid(7)) @db.Uuid
-  userId      String   @map("user_id")
-  user        User     @relation("RoleAssignmentUser", fields: [userId], references: [id], onDelete: Cascade)
-  roleId      String   @map("role_id") @db.Uuid
-  role        Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
-  assignedById String  @map("assigned_by_id")
-  createdAt   DateTime @default(now()) @map("created_at")
+  id           String   @id @default(uuid(7)) @db.Uuid
+  userId       String   @map("user_id")
+  user         User     @relation("RoleAssignmentUser", fields: [userId], references: [id], onDelete: Cascade)
+  roleId       String   @map("role_id") @db.Uuid
+  role         Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  assignedById String   @map("assigned_by_id")
+  createdAt    DateTime @default(now()) @map("created_at")
 
   @@unique([userId, roleId])
   @@map("role_assignments")
@@ -381,31 +385,31 @@ enum ClientStatus {
 }
 
 model Client {
-  id             String          @id @default(uuid(7)) @db.Uuid
-  code           String          @unique
-  kind           ClientKind
-  name           String
-  email          String?
-  phone          String?
-  whatsapp       String?
-  address        String?
-  website        String?
-  status         ClientStatus    @default(LEAD)
+  id                 String       @id @default(uuid(7)) @db.Uuid
+  code               String       @unique
+  kind               ClientKind
+  name               String
+  email              String?
+  phone              String?
+  whatsapp           String?
+  address            String?
+  website            String?
+  status             ClientStatus @default(LEAD)
   // Internal only (clients.internal.view)
-  source         String?
-  priority       Int             @default(2)
-  internalNotes  String?         @map("internal_notes")
-  risk           String?
+  source             String?
+  priority           Int          @default(2)
+  internalNotes      String?      @map("internal_notes")
+  risk               String?
   /// Internal: estimated chance (0–100) the lead becomes a signed project.
-  conversionChance Int?          @map("conversion_chance")
+  conversionChance   Int?         @map("conversion_chance")
   /// Internal: expected deal value (minor units, in `expectedCurrency`).
-  expectedValueMinor BigInt?     @map("expected_value_minor")
-  expectedCurrency   String?     @map("expected_currency") @db.Char(3)
-  accountOwnerId String?         @map("account_owner_id") @db.Uuid
-  accountOwner   Employee?       @relation("ClientOwner", fields: [accountOwnerId], references: [id])
-  createdById    String?         @map("created_by_id")
-  createdAt      DateTime        @default(now()) @map("created_at")
-  updatedAt      DateTime        @updatedAt @map("updated_at")
+  expectedValueMinor BigInt?      @map("expected_value_minor")
+  expectedCurrency   String?      @map("expected_currency") @db.Char(3)
+  accountOwnerId     String?      @map("account_owner_id") @db.Uuid
+  accountOwner       Employee?    @relation("ClientOwner", fields: [accountOwnerId], references: [id])
+  createdById        String?      @map("created_by_id")
+  createdAt          DateTime     @default(now()) @map("created_at")
+  updatedAt          DateTime     @updatedAt @map("updated_at")
 
   contacts      ClientContact[]
   notes         ClientNote[]
@@ -561,37 +565,104 @@ model Project {
   reportItems       DailyReportItem[]
   ticketRoutes      TicketRoute[]
   files             StoredFile[]
+  announcements     Announcement[]
 
   @@index([status])
   @@map("projects")
 }
 
-/// A dated checkpoint on a project (often the phases of the accepted quotation's timeline).
+enum MilestoneStatus {
+  PLANNED
+  IN_PROGRESS
+  DONE
+  CANCELLED
+
+  @@map("milestone_status")
+}
+
+enum MilestoneKind {
+  /// A checkpoint for the team.
+  INTERNAL
+  /// Something handed to the client.
+  CLIENT
+
+  @@map("milestone_kind")
+}
+
+/// A goal on a project with a due date, an owner and a scope (tickets, requirements, done-when checklist).
+/// Rules (modules/milestones/service.ts): done only when its tickets are closed and its checklist ticked; a due date
+/// change needs a reason (slip history in the audit trail); done/cancelled milestones are locked until reopened.
 model ProjectMilestone {
-  id        String    @id @default(uuid(7)) @db.Uuid
-  projectId String    @map("project_id") @db.Uuid
-  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  title     String
-  dueOn     DateTime? @map("due_on") @db.Date
-  doneAt    DateTime? @map("done_at")
-  sortOrder Int       @default(0) @map("sort_order")
-  createdAt DateTime  @default(now()) @map("created_at")
+  id             String          @id @default(uuid(7)) @db.Uuid
+  projectId      String          @map("project_id") @db.Uuid
+  project        Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title          String
+  /// What this milestone delivers, in a sentence or two.
+  goal           String?
+  kind           MilestoneKind   @default(INTERNAL)
+  status         MilestoneStatus @default(PLANNED)
+  ownerId        String?         @map("owner_id") @db.Uuid
+  owner          Employee?       @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  startOn        DateTime?       @map("start_on") @db.Date
+  dueOn          DateTime?       @map("due_on") @db.Date
+  /// The first due date that was set; the gap to dueOn is the slip.
+  originalDueOn  DateTime?       @map("original_due_on") @db.Date
+  /// How many times the due date moved later.
+  slipCount      Int             @default(0) @map("slip_count")
+  atRisk         Boolean         @default(false) @map("at_risk")
+  riskNote       String?         @map("risk_note")
+  startedAt      DateTime?       @map("started_at")
+  doneAt         DateTime?       @map("done_at")
+  cancelledAt    DateTime?       @map("cancelled_at")
+  /// What was delivered (done) or why it stopped (cancelled).
+  closingNote    String?         @map("closing_note")
+  /// Due date the "due soon" / "overdue" broadcast was last sent for (so each goes out once per date).
+  dueSoonSentFor DateTime?       @map("due_soon_sent_for") @db.Date
+  overdueSentFor DateTime?       @map("overdue_sent_for") @db.Date
+  sortOrder      Int             @default(0) @map("sort_order")
+  createdById    String?         @map("created_by_id")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @default(now()) @updatedAt @map("updated_at")
+
+  checks       MilestoneCheck[]
+  tickets      Ticket[]
+  requirements ProjectRequirement[]
 
   @@index([projectId])
+  @@index([status, dueOn])
   @@map("project_milestones")
 }
 
-model ProjectRequirement {
-  id         String   @id @default(uuid(7)) @db.Uuid
-  projectId  String   @map("project_id") @db.Uuid
-  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  title      String
-  detail     String?
-  acceptance String?
-  sortOrder  Int      @default(0) @map("sort_order")
-  done       Boolean  @default(false)
-  createdAt  DateTime @default(now()) @map("created_at")
+/// One "done when" item of a milestone (its acceptance checklist).
+model MilestoneCheck {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  milestoneId String           @map("milestone_id") @db.Uuid
+  milestone   ProjectMilestone @relation(fields: [milestoneId], references: [id], onDelete: Cascade)
+  title       String
+  done        Boolean          @default(false)
+  doneAt      DateTime?        @map("done_at")
+  doneById    String?          @map("done_by_id")
+  sortOrder   Int              @default(0) @map("sort_order")
+  createdAt   DateTime         @default(now()) @map("created_at")
 
+  @@index([milestoneId])
+  @@map("milestone_checks")
+}
+
+model ProjectRequirement {
+  id          String            @id @default(uuid(7)) @db.Uuid
+  projectId   String            @map("project_id") @db.Uuid
+  project     Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title       String
+  detail      String?
+  acceptance  String?
+  sortOrder   Int               @default(0) @map("sort_order")
+  done        Boolean           @default(false)
+  milestoneId String?           @map("milestone_id") @db.Uuid
+  milestone   ProjectMilestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  createdAt   DateTime          @default(now()) @map("created_at")
+
+  @@index([milestoneId])
   @@map("project_requirements")
 }
 
@@ -639,28 +710,31 @@ enum TicketStatus {
 }
 
 model Ticket {
-  id            String       @id @default(uuid(7)) @db.Uuid
-  projectId     String       @map("project_id") @db.Uuid
-  project       Project      @relation(fields: [projectId], references: [id])
-  number        Int
-  title         String
-  body          String?
-  kind          TicketKind   @default(TASK)
-  priority      Int          @default(2)
-  status        TicketStatus @default(OPEN)
-  openedById    String       @map("opened_by_id")
+  id              String            @id @default(uuid(7)) @db.Uuid
+  projectId       String            @map("project_id") @db.Uuid
+  project         Project           @relation(fields: [projectId], references: [id])
+  number          Int
+  title           String
+  body            String?
+  kind            TicketKind        @default(TASK)
+  priority        Int               @default(2)
+  status          TicketStatus      @default(OPEN)
+  openedById      String            @map("opened_by_id")
   /// The manager/admin who approved the ticket and is responsible for its delegation.
-  responsibleId String?      @map("responsible_id")
-  dueOn         DateTime?    @map("due_on") @db.Date
-  approvedAt    DateTime?    @map("approved_at")
+  responsibleId   String?           @map("responsible_id")
+  dueOn           DateTime?         @map("due_on") @db.Date
+  approvedAt      DateTime?         @map("approved_at")
   /// First reply or status change by someone other than the opener (support response-time analytics).
-  firstResponseAt DateTime?  @map("first_response_at")
+  firstResponseAt DateTime?         @map("first_response_at")
   /// The routing rule that handled this ticket when it was opened, if any.
-  routeId       String?      @map("route_id") @db.Uuid
-  route         TicketRoute? @relation(fields: [routeId], references: [id], onDelete: SetNull)
-  closedAt      DateTime?    @map("closed_at")
-  createdAt     DateTime     @default(now()) @map("created_at")
-  updatedAt     DateTime     @updatedAt @map("updated_at")
+  routeId         String?           @map("route_id") @db.Uuid
+  route           TicketRoute?      @relation(fields: [routeId], references: [id], onDelete: SetNull)
+  /// The milestone this ticket counts towards (same project; at most one).
+  milestoneId     String?           @map("milestone_id") @db.Uuid
+  milestone       ProjectMilestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  closedAt        DateTime?         @map("closed_at")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
 
   assignees   TicketAssignee[]
   events      TicketEvent[]
@@ -669,6 +743,7 @@ model Ticket {
 
   @@unique([projectId, number])
   @@index([status])
+  @@index([milestoneId])
   @@map("tickets")
 }
 
@@ -701,25 +776,25 @@ model TicketEvent {
 /// Who handles new tickets: a dedicated owner (e.g. the support desk) per project and/or ticket kind.
 /// Resolution: project+kind → project+any kind → company+kind → company+any kind → manual approval.
 model TicketRoute {
-  id            String      @id @default(uuid(7)) @db.Uuid
+  id          String      @id @default(uuid(7)) @db.Uuid
   /// null = company-wide default.
-  projectId     String?     @map("project_id") @db.Uuid
-  project       Project?    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId   String?     @map("project_id") @db.Uuid
+  project     Project?    @relation(fields: [projectId], references: [id], onDelete: Cascade)
   /// null = any kind.
-  kind          TicketKind?
+  kind        TicketKind?
   /// The person who takes responsibility (approves) for routed tickets.
-  ownerUserId   String      @map("owner_user_id")
+  ownerUserId String      @map("owner_user_id")
   /// Optional person who gets the work assigned straight away.
-  assigneeId    String?     @map("assignee_id") @db.Uuid
-  assignee      Employee?   @relation("TicketRouteAssignee", fields: [assigneeId], references: [id])
+  assigneeId  String?     @map("assignee_id") @db.Uuid
+  assignee    Employee?   @relation("TicketRouteAssignee", fields: [assigneeId], references: [id])
   /// Skip the approval step: routed tickets start APPROVED with the owner responsible.
-  autoApprove   Boolean     @default(false) @map("auto_approve")
-  active        Boolean     @default(true)
-  note          String?
-  createdById   String      @map("created_by_id")
-  createdAt     DateTime    @default(now()) @map("created_at")
-  updatedAt     DateTime    @updatedAt @map("updated_at")
-  tickets       Ticket[]
+  autoApprove Boolean     @default(false) @map("auto_approve")
+  active      Boolean     @default(true)
+  note        String?
+  createdById String      @map("created_by_id")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+  tickets     Ticket[]
 
   @@index([projectId, kind])
   @@map("ticket_routes")
@@ -764,6 +839,7 @@ enum ChannelKind {
   PROJECT
   /// Created by HR/admins with any combination of people.
   GROUP
+
   @@map("channel_kind")
 }
 
@@ -771,12 +847,14 @@ enum ChannelPostPolicy {
   EVERYONE
   /// Announcement style: only channel admins (and messages.channels.manage holders) post.
   ADMINS
+
   @@map("channel_post_policy")
 }
 
 enum ChannelMemberRole {
   MEMBER
   ADMIN
+
   @@map("channel_member_role")
 }
 
@@ -831,6 +909,10 @@ model Message {
   /// Edits/deletes are refused by a trigger in formal channels.
   editedAt  DateTime? @map("edited_at")
   deletedAt DateTime? @map("deleted_at")
+  /// Set for automatic posts (milestone updates, announcements): { type, title, text?, url, tone?, auto? }.
+  notice    Json?
+  /// Outbox event id for automatic posts, so a retried handler never posts twice.
+  dedupeKey String?   @unique @map("dedupe_key")
 
   @@index([channelId, createdAt])
   @@map("messages")
@@ -845,6 +927,52 @@ model ChannelRead {
 
   @@id([userId, channelId])
   @@map("channel_reads")
+}
+
+enum AnnouncementAudience {
+  EVERYONE
+  DEPARTMENT
+  PROJECT
+
+  @@map("announcement_audience")
+}
+
+/// A broadcast from the CEO, HR or a project manager: notification + email + channel post, optional acknowledgement.
+model Announcement {
+  id            String               @id @default(uuid(7)) @db.Uuid
+  title         String
+  body          String
+  audience      AnnouncementAudience @default(EVERYONE)
+  departmentId  String?              @map("department_id") @db.Uuid
+  department    Department?          @relation(fields: [departmentId], references: [id])
+  projectId     String?              @map("project_id") @db.Uuid
+  project       Project?             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// Shown at the top of the home screen until the end of this day (Dhaka).
+  pinnedUntil   DateTime?            @map("pinned_until") @db.Date
+  /// People are asked to confirm they've read it ("Got it").
+  requireAck    Boolean              @default(false) @map("require_ack")
+  authorId      String               @map("author_id")
+  author        User                 @relation(fields: [authorId], references: [id])
+  withdrawnAt   DateTime?            @map("withdrawn_at")
+  withdrawnById String?              @map("withdrawn_by_id")
+  createdAt     DateTime             @default(now()) @map("created_at")
+  reads         AnnouncementRead[]
+
+  @@index([createdAt])
+  @@map("announcements")
+}
+
+model AnnouncementRead {
+  announcementId String       @map("announcement_id") @db.Uuid
+  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  userId         String       @map("user_id")
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  seenAt         DateTime     @default(now()) @map("seen_at")
+  ackAt          DateTime?    @map("ack_at")
+
+  @@id([announcementId, userId])
+  @@index([userId])
+  @@map("announcement_reads")
 }
 
 // ───────────────────────────── finance (append-only ledger) ─────────────────────────────
@@ -866,12 +994,12 @@ enum LedgerDirection {
 }
 
 model LedgerCategory {
-  id        String           @id @default(uuid(7)) @db.Uuid
-  key       String           @unique
+  id        String             @id @default(uuid(7)) @db.Uuid
+  key       String             @unique
   name      String
   direction LedgerDirection?
-  archived  Boolean          @default(false)
-  sortOrder Int              @default(100) @map("sort_order")
+  archived  Boolean            @default(false)
+  sortOrder Int                @default(100) @map("sort_order")
   entries   LedgerEntry[]
   budgets   BudgetAllocation[]
 
@@ -973,16 +1101,16 @@ enum DocumentStatus {
 }
 
 model DocTemplate {
-  id        String       @id @default(uuid(7)) @db.Uuid
-  kind      DocumentKind
-  name      String
-  model     Json
-  isDefault Boolean      @default(false) @map("is_default")
-  archived  Boolean      @default(false)
-  createdById String?    @map("created_by_id")
-  createdAt DateTime     @default(now()) @map("created_at")
-  updatedAt DateTime     @updatedAt @map("updated_at")
-  documents Document[]
+  id          String       @id @default(uuid(7)) @db.Uuid
+  kind        DocumentKind
+  name        String
+  model       Json
+  isDefault   Boolean      @default(false) @map("is_default")
+  archived    Boolean      @default(false)
+  createdById String?      @map("created_by_id")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+  documents   Document[]
 
   @@map("doc_templates")
 }
@@ -1028,20 +1156,20 @@ model Document {
 
 /// Frozen snapshot of an issued revision. Immutable; pdf/docx columns may be filled once.
 model DocumentIssue {
-  id          String       @id @default(uuid(7)) @db.Uuid
-  documentId  String       @map("document_id") @db.Uuid
-  document    Document     @relation(fields: [documentId], references: [id])
-  number      String
-  revision    Int
-  model       Json
-  totalMinor  BigInt       @map("total_minor")
-  currency    String       @db.Char(3)
-  pdfKey      String?      @map("pdf_key")
-  pdfSha256   String?      @map("pdf_sha256")
-  docxKey     String?      @map("docx_key")
-  issuedById  String       @map("issued_by_id")
-  issuedAt    DateTime     @default(now()) @map("issued_at")
-  shareLinks  ShareLink[]
+  id         String      @id @default(uuid(7)) @db.Uuid
+  documentId String      @map("document_id") @db.Uuid
+  document   Document    @relation(fields: [documentId], references: [id])
+  number     String
+  revision   Int
+  model      Json
+  totalMinor BigInt      @map("total_minor")
+  currency   String      @db.Char(3)
+  pdfKey     String?     @map("pdf_key")
+  pdfSha256  String?     @map("pdf_sha256")
+  docxKey    String?     @map("docx_key")
+  issuedById String      @map("issued_by_id")
+  issuedAt   DateTime    @default(now()) @map("issued_at")
+  shareLinks ShareLink[]
 
   @@unique([documentId, revision])
   @@map("document_issues")
@@ -1057,16 +1185,16 @@ enum AssetKind {
 }
 
 model BrandAsset {
-  id          String     @id @default(uuid(7)) @db.Uuid
+  id          String      @id @default(uuid(7)) @db.Uuid
   kind        AssetKind
   name        String
-  key         String     @unique
+  key         String      @unique
   mime        String
   width       Int?
   height      Int?
-  archived    Boolean    @default(false)
-  createdById String     @map("created_by_id")
-  createdAt   DateTime   @default(now()) @map("created_at")
+  archived    Boolean     @default(false)
+  createdById String      @map("created_by_id")
+  createdAt   DateTime    @default(now()) @map("created_at")
   signatories Signatory[]
 
   @@map("brand_assets")
@@ -1147,15 +1275,15 @@ model AuditLog {
 
 /// Transactional outbox: written in the same transaction as the change, dispatched after the response (after()) and by cron.
 model OutboxEvent {
-  id          String    @id @default(uuid(7)) @db.Uuid
-  type        String
-  payload     Json
-  attempts    Int       @default(0)
-  lastError   String?   @map("last_error")
-  processedAt DateTime? @map("processed_at")
+  id            String    @id @default(uuid(7)) @db.Uuid
+  type          String
+  payload       Json
+  attempts      Int       @default(0)
+  lastError     String?   @map("last_error")
+  processedAt   DateTime? @map("processed_at")
   /// Not picked up before this time: claim lease while running, back-off after a failure.
-  nextAttemptAt DateTime @default(now()) @map("next_attempt_at")
-  createdAt   DateTime  @default(now()) @map("created_at")
+  nextAttemptAt DateTime  @default(now()) @map("next_attempt_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
 
   @@index([processedAt, createdAt])
   @@index([processedAt, nextAttemptAt])
