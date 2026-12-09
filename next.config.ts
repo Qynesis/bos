@@ -6,6 +6,8 @@ const devOrigins = process.env.DEV_ORIGINS?.split(",").map((o) => o.trim()).filt
 
 const nextConfig: NextConfig = {
   output: process.env.NEXT_OUTPUT === "standalone" ? "standalone" : undefined,
+  // The end-to-end tests run their own dev server (on bos_test) beside the normal one, so it builds elsewhere.
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   allowedDevOrigins: devOrigins,
   reactCompiler: true,
   typedRoutes: false,
