@@ -47,7 +47,7 @@ export async function createDocumentAction(form: FormData) {
   });
 }
 
-export async function saveDocumentAction(id: string, input: { model: unknown; internal?: unknown; title?: string; clientId?: string | null; projectId?: string | null }) {
+export async function saveDocumentAction(id: string, input: { model: unknown; internal?: unknown; title?: string; clientId?: string | null; projectId?: string | null; base?: string }) {
   return runAction(async () => saveDocument(await requireActor(), id, input));
 }
 

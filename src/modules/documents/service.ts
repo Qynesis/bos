@@ -218,7 +218,12 @@ export const saveInput = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   clientId: z.uuid().nullable().optional(),
   projectId: z.uuid().nullable().optional(),
+  /** updatedAt the editor last loaded or saved. A save based on an older copy is refused instead of overwriting. */
+  base: z.iso.datetime().optional(),
 });
+
+/** Marks a save refused because someone else saved in between (the studio offers to reload). */
+export const STALE_FIELD = "base";
 
 /**
  * Autosave. Drafts change freely; an issued document keeps its working copy here until the next revision is issued.
@@ -262,6 +267,13 @@ export async function saveDocument(actor: Actor, id: string, raw: z.input<typeof
   }
 
   const updated = await db.$transaction(async (tx) => {
+    if (input.base) {
+      // Lock the row, then check nobody saved since this editor's copy (another tab, another person).
+      const [row] = await tx.$queryRaw<{ updated_at: Date }[]>`SELECT updated_at FROM documents WHERE id = ${id}::uuid FOR UPDATE`;
+      if (row && row.updated_at.getTime() !== new Date(input.base).getTime()) {
+        throw new AppError("Someone else changed this document in another window. Reload to see the latest version; your last change wasn't saved.", "CONFLICT", { [STALE_FIELD]: "stale" });
+      }
+    }
     const u = await tx.document.update({ where: { id }, data });
     // Autosave runs every few seconds: one audit row per person per document per 15 minutes is enough.
     const recent = await tx.auditLog.findFirst({

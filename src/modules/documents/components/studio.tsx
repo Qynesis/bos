@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useId, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -71,7 +71,7 @@ const KIND_LABEL = { QUOTATION: "Quotation", INVOICE: "Invoice", RECEIPT: "Money
 const KIND_WORD = { QUOTATION: "quotation", INVOICE: "invoice", RECEIPT: "receipt" } as const;
 
 export type StudioActions = {
-  saveAction: (input: { model: unknown; internal?: unknown; title?: string; clientId?: string | null; projectId?: string | null }) => Promise<ActionResult<{ savedAt: string }>>;
+  saveAction: (input: { model: unknown; internal?: unknown; title?: string; clientId?: string | null; projectId?: string | null; base?: string }) => Promise<ActionResult<{ savedAt: string }>>;
   issueAction: () => Promise<ActionResult<{ number: string; revision: number }>>;
   acceptAction: () => Promise<ActionResult<undefined | void>>;
   voidAction: FormAction<void>;
@@ -101,7 +101,7 @@ const subscribeWide = (cb: () => void) => {
   return () => mq.removeEventListener("change", cb);
 };
 
-type SaveState = "saved" | "dirty" | "saving" | "error";
+type SaveState = "saved" | "dirty" | "saving" | "error" | "stale";
 
 export function Studio({
   doc,
@@ -147,6 +147,12 @@ export function Studio({
   const latest = useRef({ model, internal, title, clientId, projectId });
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inflight = useRef<Promise<boolean> | null>(null);
+  // The version this editor is based on. A server refresh (issue, payment, …) moves it forward.
+  const base = useRef(doc.updatedAt);
+  const stale = useRef(false);
+  useEffect(() => {
+    if (doc.updatedAt > base.current) base.current = doc.updatedAt;
+  }, [doc.updatedAt]);
 
   const flush = useCallback(async (): Promise<boolean> => {
     if (timer.current) {
@@ -154,15 +160,24 @@ export function Studio({
       timer.current = null;
     }
     if (inflight.current) await inflight.current;
+    if (stale.current) return false;
     const snap = latest.current;
     setSave("saving");
     const p = actions
-      .saveAction({ model: snap.model, internal: snap.internal ?? undefined, title: snap.title.trim() || undefined, clientId: snap.clientId, projectId: snap.projectId })
+      .saveAction({ model: snap.model, internal: snap.internal ?? undefined, title: snap.title.trim() || undefined, clientId: snap.clientId, projectId: snap.projectId, base: base.current })
       .then((res) => {
         if (res.ok) {
+          base.current = res.data.savedAt;
           // Only "saved" if nothing changed while saving.
           setSave(latest.current === snap ? "saved" : "dirty");
           return true;
+        }
+        if (res.fields?.base === "stale") {
+          // Stop autosaving: every further save would be refused too. The indicator offers a reload.
+          stale.current = true;
+          setSave("stale");
+          toast.error(res.error, { duration: 15_000 });
+          return false;
         }
         setSave("error");
         toast.error(res.error);
@@ -180,6 +195,7 @@ export function Studio({
 
   function schedule(patch: Partial<typeof latest.current>) {
     latest.current = { ...latest.current, ...patch };
+    if (stale.current) return;
     setSave("dirty");
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush(), 900);
@@ -561,6 +577,17 @@ function SaveIndicator({ state, onRetry }: { state: SaveState; onRetry: () => vo
       <span className="flex items-center gap-1 text-fg-3">
         <Loader2 className="size-3 animate-spin" aria-hidden /> Saving
       </span>
+    );
+  if (state === "stale")
+    return (
+      <button
+        type="button"
+        onClick={() => window.location.reload()}
+        title="Someone else saved this document since you opened it. Reload to continue from their version."
+        className="whitespace-nowrap font-semibold text-danger hover:underline"
+      >
+        Reload
+      </button>
     );
   if (state === "error")
     return (

@@ -12,8 +12,8 @@ async function refuse(): Promise<ActionResult<never>> {
 }
 
 /** Client mode saves only the document as the client sees it: never internal costs, notes, name or links. */
-export async function saveClientDocumentAction(id: string, input: { model: unknown }) {
-  return runAction(async () => saveDocument(await requireActor(), id, { model: input.model }));
+export async function saveClientDocumentAction(id: string, input: { model: unknown; base?: string }) {
+  return runAction(async () => saveDocument(await requireActor(), id, { model: input.model, base: input.base }));
 }
 
 export async function clientIssueAction() {
