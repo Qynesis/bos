@@ -3,7 +3,9 @@ import { cn } from "./cn";
 /** Dense data table inside a grouped surface. Use for lists with several comparable columns (ledger, invoices). */
 export function Table({ className, children }: { className?: string; children: React.ReactNode }) {
   return (
-    <div className={cn("overflow-x-auto rounded-group border border-separator bg-surface scrollbar-thin", className)}>
+    // `relative` keeps absolutely positioned content (sr-only labels, whole-row links) inside the scroll box; without
+    // it they are placed against the page and make a phone screen scroll sideways.
+    <div className={cn("relative overflow-x-auto rounded-group border border-separator bg-surface scrollbar-thin", className)}>
       <table className="w-full border-collapse text-body">{children}</table>
     </div>
   );

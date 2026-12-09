@@ -53,7 +53,7 @@ test.beforeAll(async ({ browser }) => {
       createHash("sha256").update(intakeToken).digest("hex"),
       ceo,
     ]);
-    const issue = await first("SELECT id FROM document_issues ORDER BY created_at DESC LIMIT 1");
+    const issue = await first("SELECT id FROM document_issues ORDER BY issued_at DESC LIMIT 1");
     if (issue) {
       shareToken = randomBytes(32).toString("base64url");
       await c.query("INSERT INTO share_links (id, issue_id, token_hash, expires_at, created_by_id) VALUES (gen_random_uuid(), $1, $2, now() + interval '7 days', $3)", [
@@ -190,12 +190,26 @@ async function sweep(browser: Browser, vp: (typeof VIEWPORTS)[number], theme: (t
     const res = await page.goto(url, { waitUntil: "load" });
     const status = res?.status() ?? 0;
     if (name.startsWith("not-found")) {
-      if (status !== 404) problems.push(`${name}: expected 404, got ${status}`);
+      // The workspace streams its loading screen before the page decides, so the status is already 200 by then
+      // (Next.js adds noindex). What matters is the not-found screen.
+      const shown = await page.getByText("We couldn't find that").waitFor({ timeout: 15_000 }).then(() => true, () => false);
+      if (!shown) problems.push(`${name}: the not-found screen is missing`);
     } else if (status >= 400) problems.push(`${name}: ${url} answered ${status}`);
     await expect(page.locator("html")).toHaveClass(new RegExp(`\\b${theme}\\b`));
     await page.waitForTimeout(400); // let entrance animations and polled counts settle
     for (const o of await sidewaysOverflow(page)) problems.push(`${name}: scrolls sideways: ${o}`);
-    await page.screenshot({ path: `${dir}/${name}.png`, fullPage: true });
+    await page.screenshot({ path: `${dir}/${name}.png`, fullPage: true, caret: "initial" });
+  }
+  if (signedIn) {
+    // The client-mode screens above locked this sign-in on the server, and the next run reuses the sign-in:
+    // leave client mode the way staff do (this also covers the lock screen on every viewport and theme).
+    current = "unlock";
+    await page.goto("/manage");
+    await page.waitForURL(/\/unlock/);
+    await page.screenshot({ path: `${dir}/unlock.png`, fullPage: true, caret: "initial" });
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: /unlock/i }).click();
+    await page.waitForURL(/\/manage(\/|$|\?)/);
   }
   await ctx.close();
   return problems;
