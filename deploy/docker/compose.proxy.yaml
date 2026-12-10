@@ -11,4 +11,4 @@ services:
 networks:
   proxy:
     external: true
-    name: ${BOS_PROXY_NETWORK:?set BOS_PROXY_NETWORK in .env}
+    name: ${BOS_PROXY_NETWORK:?set BOS_PROXY_NETWORK in .env.production}

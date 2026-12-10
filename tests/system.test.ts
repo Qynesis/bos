@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import { configProblems, envSchema, isLocalUrl, publicSecrets } from "@/platform/env-schema";
+import { configProblems, envSchema, isLocalUrl, PUBLIC_SECRET_FINGERPRINTS, publicSecrets, secretFingerprint } from "@/platform/env-schema";
 
 vi.mock("next/server", () => ({ after: () => undefined }));
 const { backoffMs } = await import("@/platform/events/outbox");
@@ -39,23 +38,18 @@ describe("configProblems", () => {
   });
 });
 
-describe("public (committed) secrets", () => {
-  // The committed development .env: every secret in it is public, so a live deployment must not use any of them.
-  const committed = Object.fromEntries(
-    readFileSync(".env", "utf8")
-      .split(/\r?\n/)
-      .filter((l) => /^[A-Z0-9_]+=/.test(l))
-      .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
-  );
-  const secretKeys = ["BETTER_AUTH_SECRET", "CRON_SECRET", "SEED_SUPERADMIN_PASSWORD", "S3_SECRET_ACCESS_KEY", "BOS_DB_PASSWORD", "BOS_S3_SECRET", "DATABASE_URL"];
+describe("public (once committed) secrets", () => {
+  // Stand-ins for leaked values: their fingerprints are added to the known-public list for these tests.
+  const committed = { BETTER_AUTH_SECRET: "leaked-auth-secret-that-is-long-enough-0001", CRON_SECRET: "leaked-cron-secret-0002", BOS_DB_PASSWORD: "leaked/db pass@0003" };
+  for (const v of Object.values(committed)) (PUBLIC_SECRET_FINGERPRINTS as Set<string>).add(secretFingerprint(v));
 
-  it("knows every secret the committed .env holds (add its fingerprint to env-schema.ts when this fails)", () => {
-    const present = secretKeys.filter((k) => committed[k]);
-    expect(present.length).toBeGreaterThan(4);
-    expect(publicSecrets(committed).sort()).toEqual(present.sort());
+  it("keeps a fingerprint for each of the seven development secrets that were committed", () => {
+    expect(PUBLIC_SECRET_FINGERPRINTS.size).toBeGreaterThanOrEqual(7);
+    for (const fp of PUBLIC_SECRET_FINGERPRINTS) expect(fp).toMatch(/^[0-9a-f]{24}$/);
   });
 
-  it("finds a committed password reused under another name or in a database URL", () => {
+  it("finds a known public value, also reused under another name or in a database URL", () => {
+    expect(publicSecrets(committed).sort()).toEqual(["BETTER_AUTH_SECRET", "BOS_DB_PASSWORD", "CRON_SECRET"]);
     expect(publicSecrets({ BETTER_AUTH_SECRET: committed.CRON_SECRET })).toEqual(["BETTER_AUTH_SECRET"]);
     expect(publicSecrets({ DATABASE_URL: `postgresql://bos:${encodeURIComponent(committed.BOS_DB_PASSWORD)}@postgres:5432/bos` })).toEqual(["DATABASE_URL"]);
   });

@@ -9,7 +9,9 @@ test-results/
 *.tsbuildinfo
 next-env.d.ts
 src/generated/
-# .env is committed on purpose: the VPS Docker deployment reads it (see compose.yaml).
+# Settings and secrets never go in git: copy .env.example to .env (development) or
+# deploy/docker/env.production.example to .env.production (server).
+.env
 .env.*
 !.env.example
 .vercel

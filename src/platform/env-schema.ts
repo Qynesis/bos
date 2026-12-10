@@ -53,10 +53,9 @@ export function configProblems(e: Env, production: boolean): ConfigProblem[] {
 }
 
 /**
- * The development .env is committed to the repository, so every secret in it is known to anyone with the code.
- * These are fingerprints (sha256, first 24 hex characters) of every secret value that file has ever held; a live
- * deployment using one of them refuses to start (instrumentation.ts) and the seed refuses to create the super admin with it.
- * tests/system.test.ts fails when the committed .env gains a secret that isn't listed here.
+ * The development .env used to be committed, so every secret it held is public (old clones and forks keep it).
+ * These are fingerprints (sha256, first 24 hex characters) of each of those values; a live deployment using one of
+ * them refuses to start (instrumentation.ts) and the seed refuses to create the super admin with it.
  */
 export const PUBLIC_SECRET_FINGERPRINTS: ReadonlySet<string> = new Set([
   "4d01083332859b4b27953218", // BETTER_AUTH_SECRET
@@ -69,11 +68,16 @@ export const PUBLIC_SECRET_FINGERPRINTS: ReadonlySet<string> = new Set([
 ]);
 
 export const PUBLIC_SECRET_MESSAGE =
-  "This value is the development one committed to the repository, so it is public. Put a freshly generated value in .env.production (see deploy/docker/env.production.example).";
+  "This value is a development one that was committed to the repository, so it is public. Put a freshly generated value in .env.production (see deploy/docker/env.production.example).";
 
-/** Keys whose secret value is one of the committed (public) development values. */
+/** The fingerprint stored in PUBLIC_SECRET_FINGERPRINTS for a secret value. */
+export function secretFingerprint(value: string): string {
+  return createHash("sha256").update(value).digest("hex").slice(0, 24);
+}
+
+/** Keys whose secret value is one of the once-committed (public) development values. */
 export function publicSecrets(values: Record<string, unknown>): string[] {
-  const fp = (v: string) => createHash("sha256").update(v).digest("hex").slice(0, 24);
+  const fp = secretFingerprint;
   const out: string[] = [];
   for (const key of ["BETTER_AUTH_SECRET", "CRON_SECRET", "SEED_SUPERADMIN_PASSWORD", "S3_SECRET_ACCESS_KEY", "BOS_DB_PASSWORD", "BOS_S3_SECRET", "DATABASE_URL"]) {
     const raw = values[key];

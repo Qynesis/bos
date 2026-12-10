@@ -13,7 +13,7 @@ export async function register() {
     console.error(`[startup] Missing or invalid settings: ${keys}. Fix .env and restart.`);
     throw new Error(`Invalid settings: ${keys}`);
   }
-  // A live deployment on the committed development secrets would let anyone with the code forge sessions.
+  // A live deployment on once-committed development secrets would let anyone with an old clone forge sessions.
   const leaked = process.env.NODE_ENV === "production" && !isLocalUrl(process.env.APP_URL) ? publicSecrets(process.env) : [];
   if (leaked.length) {
     console.error(`[startup] ${leaked.join(", ")}: ${PUBLIC_SECRET_MESSAGE}`);

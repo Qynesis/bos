@@ -91,9 +91,9 @@ Turn on automatic security updates (`apt install unattended-upgrades`) and make 
 
 ## 5. Fill in the real settings (`.env.production`)
 
-The repository contains a `.env` file with **development** values. Those are public, so BOS refuses to start in
-production while any secret still has a development value. Real values go in `.env.production`, which is never
-committed to GitHub.
+All settings and secrets for the server go in `.env.production`, which is never committed to GitHub (neither is
+`.env`). Generate every secret fresh: BOS refuses to start in production on a development value that was once
+committed to the repository.
 
 ```bash
 cd /srv/bos
@@ -127,7 +127,7 @@ still restore (section 10), but the running containers can't be recreated as the
 
 ## 6. Start BOS
 
-Always run Docker Compose through `./deploy/docker/compose.sh`, which layers `.env.production` over `.env`.
+Always run Docker Compose through `./deploy/docker/compose.sh`, which feeds `.env.production` to Docker Compose.
 
 ```bash
 cd /srv/bos
