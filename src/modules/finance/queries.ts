@@ -369,7 +369,8 @@ export async function projectMoney(projectIds?: string[]): Promise<ProjectMoney[
       contract: p.contractMinor === null ? null : Number(p.contractMinor),
       invoiced,
       received,
-      clientDue: invoiced - received,
+      // What the client agreed to pay (the accepted contract, or the invoices if they come to more) minus what came in.
+      clientDue: Math.max(p.contractMinor === null ? 0 : Number(p.contractMinor), invoiced) - received,
       expenses,
       budget,
       budgetLeft: budget - expenses,

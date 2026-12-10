@@ -92,7 +92,7 @@ export function ProjectFinancePanel({
         <Figure label="Contract value" value={m.contract === null ? "Not set" : fm(m.contract)} note={m.contract === null ? "Set when a quotation is accepted" : undefined} />
         <Figure label="Invoiced" value={fm(m.invoiced)} note={m.contract ? `${Math.round((m.invoiced / m.contract) * 100)}% of contract` : undefined} />
         <Figure label="Received" value={fm(m.received)} />
-        <Figure label="Client still owes" value={fm(m.clientDue)} tone={m.clientDue > 0 ? "danger" : undefined} />
+        <Figure label="Client still owes" value={fm(Math.max(m.clientDue, 0))} note={m.clientDue < 0 ? `Received ${fm(-m.clientDue)} more than agreed` : m.contract !== null && m.invoiced <= m.contract ? "Contract minus received" : "Invoiced minus received"} tone={m.clientDue > 0 ? "danger" : undefined} />
         <Figure label="Spent" value={fm(m.expenses)} note={m.budget ? `${fm(m.budgetLeft)} of budget left` : "No budget set"} tone={m.budget > 0 && m.budgetLeft < 0 ? "danger" : undefined} />
         <Figure label="Margin so far" value={fm(m.margin)} note={m.received > 0 ? `${Math.round((m.margin / m.received) * 100)}% of received` : "Received minus spent"} tone={m.margin < 0 ? "danger" : undefined} />
       </div>
