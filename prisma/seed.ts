@@ -43,8 +43,16 @@ async function seedRoles() {
         },
       });
       console.log(`role ${r.key} created`);
-    } else if (r.locked) {
-      // CEO: always every permission (new catalogue keys included).
+      continue;
+    }
+    // Built-in roles follow the catalogue's lock and order (the CEO role was locked before the super admin existed).
+    const lockChanged = existing.locked !== Boolean(r.locked);
+    if (lockChanged || existing.sortOrder !== i) {
+      await db.role.update({ where: { id: existing.id }, data: { locked: Boolean(r.locked), sortOrder: i, ...(lockChanged ? { description: r.description } : {}) } });
+      if (lockChanged) console.log(`role ${r.key}: ${r.locked ? "locked" : "unlocked"}`);
+    }
+    if (r.locked) {
+      // Super admin: always every permission (new catalogue keys included).
       await db.rolePermission.deleteMany({ where: { roleId: existing.id } });
       await db.rolePermission.createMany({ data: perms.map((permissionKey) => ({ roleId: existing.id, permissionKey })) });
     } else {
@@ -136,33 +144,26 @@ async function seedTemplates(logoAssetId: string | null) {
   }
 }
 
-async function seedCeo() {
-  const email = process.env.SEED_CEO_EMAIL?.toLowerCase();
+/** The first super admin, who then makes someone CEO from People → Access. Only while no super admin exists. */
+async function seedSuperAdmin() {
+  const email = process.env.SEED_SUPERADMIN_EMAIL?.toLowerCase();
   if (!email) return;
-  const ceoRole = await db.role.findUniqueOrThrow({ where: { key: "ceo" } });
-  if (await db.roleAssignment.findFirst({ where: { roleId: ceoRole.id } })) return; // a CEO already exists
-  const name = process.env.SEED_CEO_NAME ?? "CEO";
-  const password = process.env.SEED_CEO_PASSWORD;
-  if (!password || password.length < 10) throw new Error("SEED_CEO_PASSWORD (10+ characters) is required to create the first CEO.");
+  const ownerRole = await db.role.findUniqueOrThrow({ where: { key: "superadmin" } });
+  if (await db.roleAssignment.findFirst({ where: { roleId: ownerRole.id } })) return; // a super admin already exists
+  const name = process.env.SEED_SUPERADMIN_NAME ?? "Super admin";
+  const password = process.env.SEED_SUPERADMIN_PASSWORD;
+  if (!password || password.length < 10) throw new Error("SEED_SUPERADMIN_PASSWORD (10+ characters) is required to create the first super admin.");
   const { isLocalUrl, publicSecrets } = await import("../src/platform/env-schema");
-  if (process.env.NODE_ENV === "production" && !isLocalUrl(process.env.APP_URL) && publicSecrets({ SEED_CEO_PASSWORD: password }).length) {
-    throw new Error("SEED_CEO_PASSWORD is the development password committed to the repository. Set a new one in .env.production.");
+  if (process.env.NODE_ENV === "production" && !isLocalUrl(process.env.APP_URL) && publicSecrets({ SEED_SUPERADMIN_PASSWORD: password }).length) {
+    throw new Error("SEED_SUPERADMIN_PASSWORD is the development password committed to the repository. Set a new one in .env.production.");
   }
   const { createCredentialUserStandalone } = await import("../src/platform/auth/standalone");
   let user = await db.user.findUnique({ where: { email } });
   if (!user) user = await createCredentialUserStandalone(db, { email, name, password });
-  const designation = await db.designation.findUnique({ where: { name: "CEO" } });
-  const department = await db.department.findUnique({ where: { name: "Management" } });
-  const seq = await db.sequence.update({ where: { key: "EMPLOYEE" }, data: { nextValue: { increment: 1 } } });
-  const code = `QE-${String(seq.nextValue - 1).padStart(seq.padding, "0")}`;
-  await db.employee.upsert({
-    where: { workEmail: email },
-    create: { code, fullName: name, workEmail: email, userId: user.id, designationId: designation?.id, departmentId: department?.id },
-    update: { userId: user.id },
-  });
-  await db.roleAssignment.create({ data: { userId: user.id, roleId: ceoRole.id, assignedById: "system" } });
-  await db.auditLog.create({ data: { action: "seed.ceo", entity: "user", entityId: user.id, summary: `First CEO account created for ${email}` } });
-  console.log(`CEO ${email} created — change the password after the first sign-in.`);
+  // No staff record: the super admin stays out of People, pickers and teams, and is hidden from everyone else.
+  await db.roleAssignment.create({ data: { userId: user.id, roleId: ownerRole.id, assignedById: "system" } });
+  await db.auditLog.create({ data: { action: "seed.superadmin", entity: "user", entityId: user.id, summary: `First super admin account created for ${email}` } });
+  console.log(`Super admin ${email} created — change the password after the first sign-in.`);
 }
 
 try {
@@ -170,7 +171,7 @@ try {
   await seedBasics();
   const logo = await seedLogo();
   await seedTemplates(logo);
-  await seedCeo();
+  await seedSuperAdmin();
   console.log("seed done");
 } finally {
   await db.$disconnect();

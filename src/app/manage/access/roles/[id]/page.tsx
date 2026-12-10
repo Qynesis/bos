@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { Trash2 } from "lucide-react";
 import { requireActor } from "@/platform/auth/actor";
 import { getRole } from "@/modules/access/queries";
+import { CEO_ROLE_KEY, SUPERADMIN_ROLE_KEY } from "@/platform/authz/catalogue";
 import { RoleEditor } from "@/modules/access/components/role-editor";
 import { Page } from "@/platform/ui/page";
 import { Group, Row } from "@/platform/ui/group";
@@ -21,9 +22,11 @@ export default async function RolePage({ params }: { params: Promise<{ id: strin
   if (!actor.can("access.roles.manage") && !actor.can("access.assign")) redirect("/manage/forbidden");
   const { id } = await params;
   const r = await getRole(id);
-  if (!r) notFound();
-  const canEdit = actor.can("access.roles.manage") && !r.locked;
-  const holdable = actor.access.isCeo ? ("ALL" as const) : [...actor.access.global];
+  if (!r || (r.key === SUPERADMIN_ROLE_KEY && !actor.access.isSuperAdmin)) notFound();
+  const isCeoRole = r.key === CEO_ROLE_KEY;
+  // The CEO role is changed only by the super admin; the super admin role never.
+  const canEdit = actor.can("access.roles.manage") && !r.locked && (!isCeoRole || actor.access.isSuperAdmin);
+  const holdable = actor.access.isSuperAdmin ? ("ALL" as const) : [...actor.access.global];
   const inUse = r.holders.length + r.members.length;
 
   return (
@@ -66,7 +69,7 @@ export default async function RolePage({ params }: { params: Promise<{ id: strin
           <h2 className="text-title-3 font-semibold">What this role can do</h2>
           <p className="mb-4 text-subhead text-fg-2">
             {r.locked
-              ? "The CEO role always holds every permission. It can't be changed."
+              ? "The super admin role always holds every permission. It can't be changed."
               : canEdit
                 ? "Changes apply to everyone with this role as soon as you save, and are kept in the audit trail."
                 : "You can see this role but not change it."}

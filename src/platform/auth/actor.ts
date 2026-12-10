@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "./auth";
 import { db } from "@/platform/db";
-import { CEO_ROLE_KEY, type Permission } from "@/platform/authz/catalogue";
+import { SUPERADMIN_ROLE_KEY, type Permission } from "@/platform/authz/catalogue";
 import { hasAnywhere, hasPermission, resolveAccess, type EffectiveAccess } from "@/platform/authz/engine";
 import { ForbiddenError } from "@/platform/errors";
 
@@ -30,7 +30,7 @@ export async function loadAccess(userId: string): Promise<EffectiveAccess> {
     db.permissionOverride.findMany({ where: { userId } }),
   ]);
   return resolveAccess({
-    isCeo: assignments.some((a) => a.role.key === CEO_ROLE_KEY),
+    isSuperAdmin: assignments.some((a) => a.role.key === SUPERADMIN_ROLE_KEY),
     globalRolePermissions: assignments.filter((a) => a.role.scope === "GLOBAL").map((a) => a.role.permissions.map((p) => p.permissionKey)),
     projectRoles: members.map((m) => ({ projectId: m.projectId, permissions: m.role.permissions.map((p) => p.permissionKey) })),
     overrides: overrides.map((o) => ({ permissionKey: o.permissionKey, effect: o.effect, projectId: o.projectId })),

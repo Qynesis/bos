@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "@/platform/db";
+import { NOT_SUPER_ADMIN } from "@/platform/authz/hidden";
 import type { Actor } from "@/platform/auth/actor";
 import { channelAccess, channelWhere } from "./access";
 import type { Notice } from "./notices";
@@ -181,7 +182,7 @@ export async function getChannel(actor: Actor, channelId: string) {
     audience = `Project team · ${members.length} ${members.length === 1 ? "person" : "people"}`;
   } else {
     const users = await db.user.findMany({
-      where: { disabledAt: null },
+      where: { disabledAt: null, ...(actor.access.isSuperAdmin ? {} : NOT_SUPER_ADMIN) },
       select: { id: true, name: true, employee: { select: { designation: { select: { name: true } } } } },
       orderBy: { name: "asc" },
     });
@@ -211,7 +212,7 @@ export type ChannelDetail = NonNullable<Awaited<ReturnType<typeof getChannel>>>;
 /** Active people who can be added to a group channel. */
 export async function channelPeopleOptions() {
   const users = await db.user.findMany({
-    where: { disabledAt: null },
+    where: { disabledAt: null, ...NOT_SUPER_ADMIN },
     select: { id: true, name: true, email: true, employee: { select: { designation: { select: { name: true } } } } },
     orderBy: { name: "asc" },
   });

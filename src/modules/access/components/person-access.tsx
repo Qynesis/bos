@@ -17,6 +17,7 @@ export function RolesPanel({
   personName,
   roles,
   available,
+  fixedKeys = [],
   canAssign,
   assign,
   remove,
@@ -24,6 +25,8 @@ export function RolesPanel({
   personName: string;
   roles: (RoleLite & { key: string })[];
   available: RoleLite[];
+  /** Roles this viewer can see but not take away (super admin and CEO, for anyone but the super admin). */
+  fixedKeys?: readonly string[];
   canAssign: boolean;
   assign: FormAction<unknown>;
   remove: (roleId: string, form: FormData) => Promise<ActionResult<unknown>>;
@@ -78,7 +81,7 @@ export function RolesPanel({
               <p className="font-medium">{r.name}</p>
               {r.description && <p className="text-subhead text-fg-2">{r.description}</p>}
             </div>
-            {canAssign && (
+            {canAssign && !fixedKeys.includes(r.key) && (
               <ConfirmAction
                 title={`Remove the ${r.name} role?`}
                 description={`${personName} loses what this role allows, unless another role or an exception gives it.`}
@@ -105,7 +108,7 @@ export function ExceptionsPanel({
   overrides,
   projects,
   canAssign,
-  isCeo,
+  holdsEverything,
   add,
   remove,
 }: {
@@ -113,7 +116,8 @@ export function ExceptionsPanel({
   overrides: Override[];
   projects: { id: string; code: string; name: string }[];
   canAssign: boolean;
-  isCeo: boolean;
+  /** Super admin: holds every permission, so exceptions don't apply. */
+  holdsEverything: boolean;
   add: FormAction<unknown>;
   remove: (id: string) => Promise<ActionResult<unknown>>;
 }) {
@@ -125,7 +129,7 @@ export function ExceptionsPanel({
       title="Exceptions"
       description="Allow or block one thing for this person only, on top of their roles. A block always wins."
       action={
-        canAssign && !isCeo ? (
+        canAssign && !holdsEverything ? (
           <FormSheet
             title={`Exception for ${personName}`}
             trigger={
@@ -181,8 +185,8 @@ export function ExceptionsPanel({
         ) : undefined
       }
     >
-      {isCeo ? (
-        <p className="px-4 py-3 text-body text-fg-2">The CEO can do everything. Exceptions don&apos;t apply.</p>
+      {holdsEverything ? (
+        <p className="px-4 py-3 text-body text-fg-2">The super admin can do everything. Exceptions don&apos;t apply.</p>
       ) : overrides.length === 0 ? (
         <p className="px-4 py-3 text-body text-fg-2">No exceptions. {personName} has exactly what their roles allow.</p>
       ) : (

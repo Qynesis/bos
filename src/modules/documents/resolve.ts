@@ -2,7 +2,7 @@
  * Placeholder resolution and display helpers shared by the studio, the PDF renderer and the Word renderer.
  * Pure functions: safe on the server and in the browser.
  */
-import { formatMoney, type MoneyDisplay } from "@/platform/money";
+import { currencySymbol, formatMoney, type MoneyDisplay } from "@/platform/money";
 import { longDate } from "@/platform/lib/dates";
 import { documentTotal, sumColumn, type Block, type DocumentModel } from "./model";
 
@@ -47,7 +47,7 @@ export function makeResolver(m: DocumentModel, ctx: RenderContext): Resolver {
     client: m.clientName,
     project: m.projectName,
     total: money(m, total),
-    currency: m.currency,
+    currency: m.currencyDisplay === "symbol" ? currencySymbol(m.currency) : m.currency,
     company: ctx.company,
   };
   return (text, extra) => text.replace(/\{(\w+)\}/g, (all, key: string) => extra?.[key] ?? values[key] ?? all);

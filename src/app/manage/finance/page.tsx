@@ -9,7 +9,7 @@ import { Group } from "@/platform/ui/group";
 import { SegmentedLinks } from "@/platform/ui/segmented";
 import { withParam } from "@/platform/lib/url";
 import { longDate, shortDate, todayISO } from "@/platform/lib/dates";
-import { formatMoney } from "@/platform/money";
+import { currencySymbol, formatMoney } from "@/platform/money";
 import { cn } from "@/platform/ui/cn";
 import { defaultRange, financeOverview, ledgerOptions } from "@/modules/finance/queries";
 import { FinanceTabs } from "@/modules/finance/components/tabs";
@@ -96,7 +96,7 @@ export default async function FinanceOverviewPage({ searchParams }: { searchPara
           <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <section className="min-w-0 rounded-group border border-separator bg-surface p-5">
               <h2 className="text-headline font-semibold">Income and expenses by month</h2>
-              <p className="mb-4 text-subhead text-fg-2">Last 12 months, {cur.currency}. Reversals and adjustments are netted in.</p>
+              <p className="mb-4 text-subhead text-fg-2">Last 12 months, in {currencySymbol(cur.currency)}. Reversals and adjustments are netted in.</p>
               <MonthlyChart months={cur.months} currency={cur.currency} />
             </section>
             <section className="min-w-0 rounded-group border border-separator bg-surface p-5">

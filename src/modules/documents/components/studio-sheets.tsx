@@ -9,7 +9,7 @@ import { Sheet } from "@/platform/ui/sheet";
 import { Badge } from "@/platform/ui/badge";
 import { CopyButton, F, FormSheet, WhatsAppButton, type FormAction } from "@/platform/ui/form";
 import { dateTime, shortDate, todayISO } from "@/platform/lib/dates";
-import { formatMoney } from "@/platform/money";
+import { currencySymbol, formatMoney } from "@/platform/money";
 import { documentTotal, termAmount } from "../model";
 import type { StudioDocument } from "../queries";
 import type { StudioPerms } from "./studio";
@@ -204,7 +204,7 @@ export function PaymentSheet({
       }
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        <F name="amount" label={`Amount (${doc.currency})`} htmlFor="pay-amount">
+        <F name="amount" label={`Amount (${currencySymbol(doc.currency)})`} htmlFor="pay-amount">
           <Input id="pay-amount" name="amount" inputMode="decimal" required defaultValue={formatMoney(due, doc.currency, "none")} className="num" />
         </F>
         <F name="occurredOn" label="Received on" htmlFor="pay-date">

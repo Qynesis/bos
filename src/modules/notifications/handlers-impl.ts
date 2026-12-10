@@ -153,8 +153,11 @@ on("message.posted", async ({ messageId, mentions }, { eventId }) => {
 /** Someone allowed to stand in as the author of an automatic channel post (shown as "BOS"). */
 async function standInAuthor(candidates: (string | null | undefined)[]) {
   for (const id of candidates) if (id && (await db.user.count({ where: { id } }))) return id;
-  const ceo = await db.user.findFirst({ where: { roleAssignments: { some: { role: { key: "ceo" } } } }, orderBy: { createdAt: "asc" }, select: { id: true } });
-  return ceo?.id ?? null;
+  for (const key of ["ceo", "superadmin"]) {
+    const u = await db.user.findFirst({ where: { roleAssignments: { some: { role: { key } } } }, orderBy: { createdAt: "asc" }, select: { id: true } });
+    if (u) return u.id;
+  }
+  return null;
 }
 
 on("milestone.changed", async ({ milestoneId, change, byUserId, note, from, to }, { eventId }) => {

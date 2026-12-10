@@ -4,9 +4,9 @@ import { db } from "@/platform/db";
 import type { Actor } from "@/platform/auth/actor";
 import { audit } from "@/platform/audit";
 import { AppError, ForbiddenError, NotFoundError } from "@/platform/errors";
-import { ALL_PERMISSIONS, CEO_ROLE_KEY, HR_ROLE_KEY, isPermission, PERMISSION_INDEX, type Permission } from "@/platform/authz/catalogue";
+import { ALL_PERMISSIONS, isPermission, PERMISSION_INDEX, SUPERADMIN_ROLE_KEY, type Permission } from "@/platform/authz/catalogue";
 import { reqStr } from "@/platform/lib/zod";
-import { assertCanGrantRole, assertCanEditRolePermissions } from "./guards";
+import { assertCanEditRolePermissions, assertCanGrantRole, assertCanRemoveRole, assertCanSetException } from "./guards";
 
 async function roleKeysOf(userId: string): Promise<string[]> {
   const rows = await db.roleAssignment.findMany({ where: { userId }, select: { role: { select: { key: true } } } });
@@ -27,7 +27,7 @@ export async function assignRole(actor: Actor, userId: string, roleId: string, w
   if (!target) throw new NotFoundError("Person");
   if (role.scope !== "GLOBAL") throw new AppError("Project roles are given on the project's People tab.");
   assertCanGrantRole({
-    actorIsCeo: actor.access.isCeo,
+    actorIsSuperAdmin: actor.access.isSuperAdmin,
     actorRoleKeys: actorRoles,
     holds: (k: string) => actor.access.global.has(k as Permission),
     role: { key: role.key, permissions: role.locked ? [...ALL_PERMISSIONS] : role.permissions.map((p) => p.permissionKey) },
@@ -47,15 +47,13 @@ export async function removeRole(actor: Actor, userId: string, roleId: string, w
   const r = reason.parse(why);
   const role = await db.role.findUnique({ where: { id: roleId } });
   if (!role) throw new NotFoundError("Role");
-  const actorRoles = await roleKeysOf(actor.userId);
-  if ((role.key === CEO_ROLE_KEY || role.key === HR_ROLE_KEY) && !actor.access.isCeo && !actorRoles.includes(HR_ROLE_KEY))
-    throw new ForbiddenError("Only the CEO or HR can change who is CEO or HR.");
+  assertCanRemoveRole({ actorIsSuperAdmin: actor.access.isSuperAdmin, actorRoleKeys: await roleKeysOf(actor.userId), roleKey: role.key });
   await db.$transaction(async (tx) => {
-    if (role.key === CEO_ROLE_KEY) {
-      // Lock CEO assignments so two concurrent removals can't leave the company without a CEO.
+    if (role.key === SUPERADMIN_ROLE_KEY) {
+      // Lock super admin assignments so two concurrent removals can't leave BOS without an owner.
       await tx.$queryRaw`SELECT id FROM role_assignments WHERE role_id = ${roleId}::uuid FOR UPDATE`;
-      const ceos = await tx.roleAssignment.count({ where: { roleId, user: { disabledAt: null } } });
-      if (ceos <= 1) throw new AppError("BOS needs at least one CEO. Make someone else CEO first.", "CONFLICT");
+      const owners = await tx.roleAssignment.count({ where: { roleId, userId: { not: userId }, user: { disabledAt: null } } });
+      if (owners < 1) throw new AppError("BOS needs at least one super admin. Make someone else super admin first.", "CONFLICT");
     }
     const deleted = await tx.roleAssignment.deleteMany({ where: { userId, roleId } });
     if (deleted.count === 0) return;
@@ -85,8 +83,7 @@ export async function setOverride(actor: Actor, raw: Record<string, unknown>) {
   if (input.effect === "GRANT" && !actor.can(perm, input.projectId)) throw new ForbiddenError("You can only grant access you have yourself.");
   if (input.projectId && !PERMISSION_INDEX.get(perm)?.projectScoped)
     throw new AppError("This permission is company-wide; it can't be limited to one project.");
-  const targetRoles = await roleKeysOf(input.userId);
-  if (targetRoles.includes(CEO_ROLE_KEY)) throw new AppError("The CEO holds every permission; per-person changes don't apply.");
+  assertCanSetException({ actorIsSuperAdmin: actor.access.isSuperAdmin, targetRoleKeys: await roleKeysOf(input.userId) });
   const existing = await db.permissionOverride.findFirst({ where: { userId: input.userId, permissionKey: perm, projectId: input.projectId } });
   await db.$transaction(async (tx) => {
     if (existing) await tx.permissionOverride.delete({ where: { id: existing.id } });
@@ -107,6 +104,7 @@ export async function removeOverride(actor: Actor, overrideId: string) {
   actor.require("access.assign");
   const o = await db.permissionOverride.findUnique({ where: { id: overrideId }, include: { user: true } });
   if (!o) throw new NotFoundError("Exception");
+  assertCanSetException({ actorIsSuperAdmin: actor.access.isSuperAdmin, targetRoleKeys: await roleKeysOf(o.userId) });
   await db.$transaction(async (tx) => {
     await tx.permissionOverride.delete({ where: { id: overrideId } });
     await audit(tx, actor.userId, { action: "access.override.remove", entity: "user", entityId: o.userId, summary: `Removed exception “${PERMISSION_INDEX.get(o.permissionKey)?.label ?? o.permissionKey}” for ${o.user.name}` });
@@ -119,7 +117,14 @@ export async function updateRolePermissions(actor: Actor, roleId: string, keys: 
   if (!role) throw new NotFoundError("Role");
   const next: string[] = [...new Set(keys.filter(isPermission))];
   const current = role.permissions.map((p) => p.permissionKey);
-  assertCanEditRolePermissions({ actorIsCeo: actor.access.isCeo, holds: (k: string) => actor.access.global.has(k as Permission), locked: role.locked, current, next });
+  assertCanEditRolePermissions({
+    actorIsSuperAdmin: actor.access.isSuperAdmin,
+    holds: (k: string) => actor.access.global.has(k as Permission),
+    roleKey: role.key,
+    locked: role.locked,
+    current,
+    next,
+  });
   const added = next.filter((k) => !current.includes(k));
   const removed = current.filter((k) => !next.includes(k));
   if (!added.length && !removed.length) return;

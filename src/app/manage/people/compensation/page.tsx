@@ -9,7 +9,7 @@ import { Page } from "@/platform/ui/page";
 import { Badge } from "@/platform/ui/badge";
 import { Empty } from "@/platform/ui/empty";
 import { Table, TBody, THead, TR } from "@/platform/ui/table";
-import { formatMoney } from "@/platform/money";
+import { currencySymbol, formatMoney } from "@/platform/money";
 import { shortDate } from "@/platform/lib/dates";
 
 export const metadata: Metadata = { title: "Salaries" };
@@ -24,7 +24,7 @@ export default async function CompensationPage() {
       <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {totals.map((t) => (
           <div key={t.currency} className="rounded-group border border-separator bg-surface px-4 py-3">
-            <p className="text-subhead text-fg-2">Monthly salaries ({t.currency})</p>
+            <p className="text-subhead text-fg-2">Monthly salaries ({currencySymbol(t.currency)})</p>
             <p className="num mt-1 text-title-2 font-bold">{formatMoney(t.monthlyMinor, t.currency)}</p>
             <p className="text-footnote text-fg-2">
               {t.people} {t.people === 1 ? "person" : "people"}

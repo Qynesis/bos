@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { ALL_PERMISSIONS, DEFAULT_ROLES, PERMISSION_INDEX, isPermission } from "@/platform/authz/catalogue";
 import { hasAnywhere, hasPermission, resolveAccess, type AccessFacts } from "@/platform/authz/engine";
+import { assertCanEditRolePermissions, assertCanGrantRole, assertCanRemoveRole, assertCanSetException } from "@/modules/access/guards";
 
 const P1 = "project-1";
 const P2 = "project-2";
-const facts = (f: Partial<AccessFacts>): AccessFacts => ({ isCeo: false, globalRolePermissions: [], projectRoles: [], overrides: [], ...f });
+const facts = (f: Partial<AccessFacts>): AccessFacts => ({ isSuperAdmin: false, globalRolePermissions: [], projectRoles: [], overrides: [], ...f });
 
 describe("permission catalogue", () => {
   it("has unique keys and every seeded role uses only real permissions", () => {
@@ -22,10 +23,20 @@ describe("permission catalogue", () => {
 });
 
 describe("resolveAccess / hasPermission", () => {
-  it("gives the CEO everything, everywhere, and DENY overrides can't take it away", () => {
-    const a = resolveAccess(facts({ isCeo: true, overrides: [{ permissionKey: "finance.view", effect: "DENY", projectId: null }] }));
+  it("gives the super admin everything, everywhere, and DENY overrides can't take it away", () => {
+    const a = resolveAccess(facts({ isSuperAdmin: true, overrides: [{ permissionKey: "finance.view", effect: "DENY", projectId: null }] }));
     for (const p of ALL_PERMISSIONS) expect(hasPermission(a, p)).toBe(true);
     expect(hasPermission(a, "finance.view", P1)).toBe(true);
+  });
+
+  it("treats the CEO as an ordinary role the super admin can trim", () => {
+    const ceo = DEFAULT_ROLES.find((r) => r.key === "ceo");
+    expect(ceo?.permissions).toBe("ALL");
+    expect(ceo?.locked).toBeFalsy();
+    const a = resolveAccess(facts({ globalRolePermissions: [ALL_PERMISSIONS.filter((p) => p !== "finance.view")], overrides: [{ permissionKey: "audit.view", effect: "DENY", projectId: null }] }));
+    expect(hasPermission(a, "finance.view")).toBe(false);
+    expect(hasPermission(a, "audit.view")).toBe(false);
+    expect(hasPermission(a, "projects.create")).toBe(true);
   });
 
   it("starts with nothing", () => {
@@ -110,5 +121,41 @@ describe("resolveAccess / hasPermission", () => {
     );
     expect(hasPermission(a, "tickets.create", P1)).toBe(false);
     expect(a.memberProjectIds.has(P1)).toBe(true);
+  });
+});
+
+describe("super admin and CEO rules", () => {
+  const holdsAll = () => true;
+  it("lets only the super admin make someone super admin or CEO", () => {
+    for (const key of ["superadmin", "ceo"]) {
+      const role = { key, permissions: [...ALL_PERMISSIONS] };
+      expect(() => assertCanGrantRole({ actorIsSuperAdmin: true, actorRoleKeys: ["superadmin"], holds: holdsAll, role })).not.toThrow();
+      expect(() => assertCanGrantRole({ actorIsSuperAdmin: false, actorRoleKeys: ["ceo"], holds: holdsAll, role })).toThrow();
+      expect(() => assertCanGrantRole({ actorIsSuperAdmin: false, actorRoleKeys: ["hr"], holds: holdsAll, role })).toThrow();
+      expect(() => assertCanRemoveRole({ actorIsSuperAdmin: false, actorRoleKeys: ["ceo", "hr"], roleKey: key })).toThrow();
+      expect(() => assertCanRemoveRole({ actorIsSuperAdmin: true, actorRoleKeys: [], roleKey: key })).not.toThrow();
+    }
+  });
+
+  it("lets a CEO or HR give the HR role, but not someone who only holds its permissions", () => {
+    const role = { key: "hr", permissions: ["employees.manage"] };
+    expect(() => assertCanGrantRole({ actorIsSuperAdmin: false, actorRoleKeys: ["ceo"], holds: holdsAll, role })).not.toThrow();
+    expect(() => assertCanGrantRole({ actorIsSuperAdmin: false, actorRoleKeys: ["hr"], holds: holdsAll, role })).not.toThrow();
+    expect(() => assertCanGrantRole({ actorIsSuperAdmin: false, actorRoleKeys: ["manager"], holds: holdsAll, role })).toThrow();
+  });
+
+  it("lets only the super admin change the CEO role, and nobody the super admin role", () => {
+    const base = { holds: holdsAll, current: [...ALL_PERMISSIONS], next: ALL_PERMISSIONS.filter((p) => p !== "finance.view") };
+    expect(() => assertCanEditRolePermissions({ ...base, actorIsSuperAdmin: true, roleKey: "ceo", locked: false })).not.toThrow();
+    expect(() => assertCanEditRolePermissions({ ...base, actorIsSuperAdmin: false, roleKey: "ceo", locked: false })).toThrow();
+    expect(() => assertCanEditRolePermissions({ ...base, actorIsSuperAdmin: true, roleKey: "superadmin", locked: true })).toThrow();
+    expect(() => assertCanEditRolePermissions({ ...base, actorIsSuperAdmin: false, roleKey: "manager", locked: false })).not.toThrow();
+  });
+
+  it("lets only the super admin set a CEO's exceptions, and nobody a super admin's", () => {
+    expect(() => assertCanSetException({ actorIsSuperAdmin: true, targetRoleKeys: ["ceo"] })).not.toThrow();
+    expect(() => assertCanSetException({ actorIsSuperAdmin: false, targetRoleKeys: ["ceo"] })).toThrow();
+    expect(() => assertCanSetException({ actorIsSuperAdmin: true, targetRoleKeys: ["superadmin"] })).toThrow();
+    expect(() => assertCanSetException({ actorIsSuperAdmin: false, targetRoleKeys: ["staff"] })).not.toThrow();
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { formatMoney, toMajor } from "@/platform/money";
+import { currencySymbol, formatMoney, toMajor } from "@/platform/money";
 import { cn } from "@/platform/ui/cn";
 
 // Categorical slots 1 and 2 (validated pair, light/dark steps), per the dataviz reference palette.
@@ -19,7 +19,7 @@ function niceMax(v: number) {
 function compact(minor: number, currency: string) {
   const major = toMajor(minor, currency);
   const s = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(major);
-  return `${currency === "BDT" ? "৳" : `${currency} `}${s}`;
+  return `${currencySymbol(currency)}${s}`;
 }
 
 const MONTH = new Intl.DateTimeFormat("en", { month: "short", timeZone: "UTC" });

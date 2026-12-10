@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "Access per person" };
 
 export default async function AccessPeoplePage() {
   const actor = await requirePagePermission("access.assign");
-  const rows = await accessPeople();
+  const rows = await accessPeople(actor);
   const off = rows.filter((r) => r.disabled).length;
   const no2fa = rows.filter((r) => !r.disabled && !r.twoFactor).length;
   return (

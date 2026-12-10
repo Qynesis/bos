@@ -3,6 +3,7 @@ import { db } from "@/platform/db";
 import type { Actor } from "@/platform/auth/actor";
 import type { Prisma } from "@/generated/prisma/client";
 import { dateOnly } from "@/platform/lib/dates";
+import { hiddenUserIds, NOT_SUPER_ADMIN } from "@/platform/authz/hidden";
 
 /** Areas of the audit trail, by the entity a row is about. */
 export const AUDIT_AREAS = {
@@ -23,12 +24,19 @@ export const AUDIT_PAGE_SIZE = 50;
 
 export type AuditFilter = { area?: string; person?: string; q?: string; from?: string; to?: string; page?: string; entity?: string; entityId?: string };
 
-function where(f: AuditFilter): Prisma.AuditLogWhereInput {
+/** Leaves out what hidden users did and what was done to their accounts. */
+function hide(ids: string[]): Prisma.AuditLogWhereInput {
+  if (!ids.length) return {};
+  return { NOT: [{ actorId: { in: ids } }, { entity: "user", entityId: { in: ids } }] };
+}
+
+function where(f: AuditFilter, hidden: string[]): Prisma.AuditLogWhereInput {
   const area = f.area && f.area in AUDIT_AREAS ? AUDIT_AREAS[f.area as AuditArea] : null;
   const q = f.q?.trim();
   const from = f.from && /^\d{4}-\d{2}-\d{2}$/.test(f.from) ? dateOnly(f.from) : null;
   const to = f.to && /^\d{4}-\d{2}-\d{2}$/.test(f.to) ? new Date(dateOnly(f.to).getTime() + 86400_000) : null;
   return {
+    ...hide(hidden),
     ...(area ? { entity: { in: [...area.entities] } } : {}),
     ...(f.entity ? { entity: f.entity } : {}),
     ...(f.entityId ? { entityId: f.entityId } : {}),
@@ -78,7 +86,7 @@ async function entityLinks(rows: { entity: string; entityId: string | null }[]) 
 
 export async function listAudit(actor: Actor, f: AuditFilter) {
   actor.require("audit.view");
-  const w = where(f);
+  const w = where(f, await hiddenUserIds(actor));
   const page = Math.max(1, Number(f.page) || 1);
   const [total, rows] = await Promise.all([
     db.auditLog.count({ where: w }),
@@ -118,7 +126,7 @@ async function actorNames(ids: (string | null)[]) {
 export async function auditForPerson(actor: Actor, employeeId: string, userId: string | null, take = 30) {
   actor.require("audit.view");
   const rows = await db.auditLog.findMany({
-    where: { OR: [{ entity: "employee", entityId: employeeId }, ...(userId ? [{ entity: "user", entityId: userId }] : [])] },
+    where: { OR: [{ entity: "employee", entityId: employeeId }, ...(userId ? [{ entity: "user", entityId: userId }] : [])], ...hide(await hiddenUserIds(actor)) },
     orderBy: { id: "desc" },
     take,
   });
@@ -129,20 +137,20 @@ export async function auditForPerson(actor: Actor, employeeId: string, userId: s
 /** What one person did recently. */
 export async function auditByUser(actor: Actor, userId: string, take = 30) {
   actor.require("audit.view");
-  const rows = await db.auditLog.findMany({ where: { actorId: userId }, orderBy: { id: "desc" }, take });
+  const rows = await db.auditLog.findMany({ where: { actorId: userId, ...hide(await hiddenUserIds(actor)) }, orderBy: { id: "desc" }, take });
   const link = await entityLinks(rows);
   return rows.map((r) => ({ id: String(r.id), at: r.createdAt, action: r.action, summary: r.summary, href: link(r.entity, r.entityId) }));
 }
 
 /** People who appear as actors, for the filter. */
-export async function auditPeople() {
-  return db.user.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } });
+export async function auditPeople(actor: Actor) {
+  return db.user.findMany({ where: actor.access.isSuperAdmin ? {} : NOT_SUPER_ADMIN, orderBy: { name: "asc" }, select: { id: true, name: true } });
 }
 
 /** Rows for CSV export (capped). */
 export async function exportAudit(actor: Actor, f: AuditFilter, limit = 20000) {
   actor.require("audit.view");
-  const rows = await db.auditLog.findMany({ where: where(f), orderBy: { id: "desc" }, take: limit });
+  const rows = await db.auditLog.findMany({ where: where(f, await hiddenUserIds(actor)), orderBy: { id: "desc" }, take: limit });
   const names = await actorNames(rows.map((r) => r.actorId));
   return rows.map((r) => ({ ...r, id: String(r.id), actorName: r.actorId ? (names.get(r.actorId) ?? "Former user") : "BOS" }));
 }

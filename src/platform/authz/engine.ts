@@ -2,14 +2,14 @@ import { ALL_PERMISSIONS, isPermission, type Permission } from "./catalogue";
 
 /** Raw access facts for one user, as loaded from the database. Pure input, so the rules are unit-testable. */
 export type AccessFacts = {
-  isCeo: boolean;
+  isSuperAdmin: boolean;
   globalRolePermissions: string[][];
   projectRoles: { projectId: string; permissions: string[] }[];
   overrides: { permissionKey: string; effect: "GRANT" | "DENY"; projectId: string | null }[];
 };
 
 export type EffectiveAccess = {
-  isCeo: boolean;
+  isSuperAdmin: boolean;
   global: ReadonlySet<Permission>;
   projects: ReadonlyMap<string, ReadonlySet<Permission>>;
   /** Projects the person is a member of (any project role). */
@@ -20,13 +20,13 @@ export type EffectiveAccess = {
 
 /**
  * Effective permissions = global roles ∪ project roles (per project) ∪ GRANT overrides − DENY overrides.
- * DENY always wins over roles and grants at the same or wider scope. The CEO holds everything and cannot be denied.
+ * DENY always wins over roles and grants at the same or wider scope. The super admin holds everything and cannot be denied.
  */
 export function resolveAccess(facts: AccessFacts): EffectiveAccess {
   const memberProjectIds = new Set(facts.projectRoles.map((p) => p.projectId));
-  if (facts.isCeo) {
+  if (facts.isSuperAdmin) {
     const all = new Set<Permission>(ALL_PERMISSIONS);
-    return { isCeo: true, global: all, projects: new Map(), memberProjectIds, projectDenies: new Map() };
+    return { isSuperAdmin: true, global: all, projects: new Map(), memberProjectIds, projectDenies: new Map() };
   }
 
   const global = new Set<Permission>();
@@ -65,12 +65,12 @@ export function resolveAccess(facts: AccessFacts): EffectiveAccess {
       s.add(o.permissionKey);
     }
   }
-  return { isCeo: false, global, projects, memberProjectIds, projectDenies };
+  return { isSuperAdmin: false, global, projects, memberProjectIds, projectDenies };
 }
 
 /** Can this person do `permission` — company-wide, or on the given project? */
 export function hasPermission(access: EffectiveAccess, permission: Permission, projectId?: string | null): boolean {
-  if (access.isCeo) return true;
+  if (access.isSuperAdmin) return true;
   if (projectId && access.projectDenies.get(projectId)?.has(permission)) return false;
   if (access.global.has(permission)) return true;
   if (projectId) return access.projects.get(projectId)?.has(permission) ?? false;

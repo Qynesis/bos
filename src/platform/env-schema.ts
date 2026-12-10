@@ -55,13 +55,13 @@ export function configProblems(e: Env, production: boolean): ConfigProblem[] {
 /**
  * The development .env is committed to the repository, so every secret in it is known to anyone with the code.
  * These are fingerprints (sha256, first 24 hex characters) of every secret value that file has ever held; a live
- * deployment using one of them refuses to start (instrumentation.ts) and the seed refuses to create the CEO with it.
+ * deployment using one of them refuses to start (instrumentation.ts) and the seed refuses to create the super admin with it.
  * tests/system.test.ts fails when the committed .env gains a secret that isn't listed here.
  */
 export const PUBLIC_SECRET_FINGERPRINTS: ReadonlySet<string> = new Set([
   "4d01083332859b4b27953218", // BETTER_AUTH_SECRET
   "6224751f4e1f379c91edb329", // CRON_SECRET
-  "f5371a876dfa3ddba20fbe02", // SEED_CEO_PASSWORD
+  "f5371a876dfa3ddba20fbe02", // SEED_SUPERADMIN_PASSWORD (was SEED_CEO_PASSWORD)
   "0da8a9e10c95dfc600d4f77c", // S3_SECRET_ACCESS_KEY (development storage)
   "ce614126162525759ff41a78", // DATABASE_URL password (development database)
   "d57a7f091ffabae2ade5edae", // BOS_DB_PASSWORD (Docker database)
@@ -75,7 +75,7 @@ export const PUBLIC_SECRET_MESSAGE =
 export function publicSecrets(values: Record<string, unknown>): string[] {
   const fp = (v: string) => createHash("sha256").update(v).digest("hex").slice(0, 24);
   const out: string[] = [];
-  for (const key of ["BETTER_AUTH_SECRET", "CRON_SECRET", "SEED_CEO_PASSWORD", "S3_SECRET_ACCESS_KEY", "BOS_DB_PASSWORD", "BOS_S3_SECRET", "DATABASE_URL"]) {
+  for (const key of ["BETTER_AUTH_SECRET", "CRON_SECRET", "SEED_SUPERADMIN_PASSWORD", "S3_SECRET_ACCESS_KEY", "BOS_DB_PASSWORD", "BOS_S3_SECRET", "DATABASE_URL"]) {
     const raw = values[key];
     if (typeof raw !== "string" || !raw) continue;
     const v = key === "DATABASE_URL" ? safeDecode(/^postgres(?:ql)?:\/\/[^:/@]+:([^@]+)@/.exec(raw)?.[1] ?? "") : raw;

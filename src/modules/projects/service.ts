@@ -140,7 +140,7 @@ export async function addMember(actor: Actor, projectId: string, raw: Record<str
   if (!role || role.scope !== "PROJECT") throw new AppError("Choose a project role.", "INVALID", { roleId: "Choose a project role." });
   if (!employee || employee.status === "EXITED") throw new AppError("Choose an active person.", "INVALID", { employeeId: "Choose an active person." });
   // Project roles carry permissions; nobody may hand out permissions they don't hold on this project.
-  if (!actor.access.isCeo) {
+  if (!actor.access.isSuperAdmin) {
     const perms = await db.rolePermission.findMany({ where: { roleId: role.id }, select: { permissionKey: true } });
     const missing = perms.filter((p) => !actor.can(p.permissionKey as never, projectId));
     if (missing.length) throw new ForbiddenError(`You can't give the ${role.name} role here: it includes access you don't have on this project.`);

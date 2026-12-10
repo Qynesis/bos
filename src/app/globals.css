@@ -156,6 +156,31 @@
 }
 
 @layer components {
+  /* Overview tiles: each one gets its own light colour, in turn, so a row reads at a glance. */
+  .stat-grid > :nth-child(6n + 1) { --tint: #1d9bf0; }
+  .stat-grid > :nth-child(6n + 2) { --tint: #7856ff; }
+  .stat-grid > :nth-child(6n + 3) { --tint: #00ba7c; }
+  .stat-grid > :nth-child(6n + 4) { --tint: #f59e0b; }
+  .stat-grid > :nth-child(6n + 5) { --tint: #14b8a6; }
+  .stat-grid > :nth-child(6n + 6) { --tint: #ec4899; }
+  .stat-tile {
+    --tint-bg: 7%;
+    --tint-bg-hover: 12%;
+    --tint-border: 22%;
+    background: color-mix(in srgb, var(--tint, transparent) var(--tint-bg), var(--surface));
+    border-color: color-mix(in srgb, var(--tint, var(--separator)) var(--tint-border), var(--separator));
+  }
+  .dark .stat-tile {
+    --tint-bg: 11%;
+    --tint-bg-hover: 16%;
+    --tint-border: 28%;
+  }
+  a.stat-tile:hover {
+    background: color-mix(in srgb, var(--tint, transparent) var(--tint-bg-hover), var(--surface));
+  }
+  .stat-tile .stat-icon {
+    color: var(--tint, inherit);
+  }
   /* Translucent bar (sidebar, toolbar), Apple-style material */
   .material {
     background: var(--bar);

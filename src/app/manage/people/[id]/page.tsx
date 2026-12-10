@@ -5,6 +5,7 @@ import { FolderKanban, History, Lock, Mail, UserRound } from "lucide-react";
 import { requirePagePermission } from "@/platform/auth/actor";
 import { db } from "@/platform/db";
 import { getPerson, orgOptions, personFormValues } from "@/modules/employees/queries";
+import { OWNER_ONLY_ROLE_KEYS } from "@/modules/access/guards";
 import { employeeStatusLabel, employmentTypeLabel, payBasisLabel } from "@/modules/employees/schema";
 import { CompensationButton, EditPersonButton, InviteButton } from "@/modules/employees/components/person-forms";
 import { accessBreakdown, globalRoles } from "@/modules/access/queries";
@@ -87,7 +88,7 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
 
       {tab === "overview" && <Overview p={p} canManage={canManage} />}
       {tab === "projects" && <Projects p={p} />}
-      {tab === "access" && p.account && <AccessTab p={p} account={p.account} canAssign={canAssign} />}
+      {tab === "access" && p.account && <AccessTab p={p} account={p.account} canAssign={canAssign} actorIsSuperAdmin={actor.access.isSuperAdmin} />}
       {tab === "salary" && p.compensation && (
         <SalaryTab p={p} records={p.compensation} canRecord={actor.can("employees.compensation.manage")} />
       )}
@@ -231,21 +232,24 @@ function Projects({ p }: { p: Person }) {
   );
 }
 
-async function AccessTab({ p, account, canAssign }: { p: Person; account: NonNullable<Person["account"]>; canAssign: boolean }) {
+async function AccessTab({ p, account, canAssign, actorIsSuperAdmin }: { p: Person; account: NonNullable<Person["account"]>; canAssign: boolean; actorIsSuperAdmin: boolean }) {
   const [roles, breakdown, projects] = await Promise.all([
     globalRoles(),
     accessBreakdown(account.id),
     db.project.findMany({ where: { status: { notIn: ["CLOSED", "CANCELLED"] } }, orderBy: { code: "desc" }, select: { id: true, code: true, name: true } }),
   ]);
   const first = p.fullName.split(" ")[0];
+  // Only the super admin decides who is super admin or CEO, and what a CEO can do.
+  const ownerOnly = actorIsSuperAdmin ? [] : OWNER_ONLY_ROLE_KEYS;
+  const ownerProtected = (account.isSuperAdmin || account.isCeo) && !actorIsSuperAdmin;
   return (
     <div className="space-y-8">
       <div className="grid gap-8 xl:grid-cols-2">
         <div className="space-y-8">
-          <RolesPanel personName={first} roles={account.roles} available={roles} canAssign={canAssign} assign={assignRoleAction.bind(null, account.id)} remove={removeRoleAction.bind(null, account.id)} />
-          <SignInPanel personName={first} account={account} canToggle={canAssign && !p.isSelf} toggle={setSignInAction.bind(null, p.id, account.disabled)} />
+          <RolesPanel personName={first} roles={account.roles} available={roles.filter((r) => !ownerOnly.includes(r.key))} fixedKeys={ownerOnly} canAssign={canAssign} assign={assignRoleAction.bind(null, account.id)} remove={removeRoleAction.bind(null, account.id)} />
+          <SignInPanel personName={first} account={account} canToggle={canAssign && !p.isSelf && !ownerProtected} toggle={setSignInAction.bind(null, p.id, account.disabled)} />
         </div>
-        <ExceptionsPanel personName={first} overrides={account.overrides} projects={projects} canAssign={canAssign} isCeo={account.isCeo} add={setOverrideAction.bind(null, account.id)} remove={removeOverrideAction} />
+        <ExceptionsPanel personName={first} overrides={account.overrides} projects={projects} canAssign={canAssign && (!account.isCeo || actorIsSuperAdmin)} holdsEverything={account.isSuperAdmin} add={setOverrideAction.bind(null, account.id)} remove={removeOverrideAction} />
       </div>
       <section>
         <h2 className="mb-1 text-title-3 font-semibold">What {first} can do</h2>

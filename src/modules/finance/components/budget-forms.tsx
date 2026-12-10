@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Input, Select, Textarea } from "@/platform/ui/input";
 import { F, FormSheet, type FormAction } from "@/platform/ui/form";
 import { Segmented } from "@/platform/ui/segmented";
-import { formatMoney, toMajor } from "@/platform/money";
+import { currencySymbol, formatMoney, toMajor } from "@/platform/money";
 import { PAYMENT_METHODS } from "../schema";
 import { FilesField } from "./entry-form";
 
@@ -21,7 +21,7 @@ function ChangeAmount({ currency, current, label }: { currency: string; current?
           { value: "reduce", label: "Reduce" },
         ]}
       />
-      <F name="amount" label={`${label} (${currency})`} hint={current}>
+      <F name="amount" label={`${label} (${currencySymbol(currency)})`} hint={current}>
         <Input id="amount" name="amount" inputMode="decimal" required className="num" autoComplete="off" placeholder="0" />
       </F>
     </>
@@ -135,7 +135,7 @@ export function PayoutSheet({
       <input type="hidden" name="projectId" value={projectId} />
       <input type="hidden" name="employeeId" value={employeeId} />
       <div className="grid gap-4 sm:grid-cols-2">
-        <F name="amount" label={`Amount (${currency})`}>
+        <F name="amount" label={`Amount (${currencySymbol(currency)})`}>
           <Input id="amount" name="amount" inputMode="decimal" required className="num" autoComplete="off" defaultValue={String(toMajor(dueMinor, currency))} />
         </F>
         <F name="occurredOn" label="Paid on">

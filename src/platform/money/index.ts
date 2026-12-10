@@ -56,11 +56,29 @@ export function parseMoney(input: string, currency: string): number | null {
 
 export type MoneyDisplay = "code" | "symbol" | "none";
 
+const symbolCache = new Map<string, string>();
+/** "BDT" → "৳", "USD" → "$"; the code itself when the currency has no symbol of its own. */
+export function currencySymbol(currency: string): string {
+  let s = symbolCache.get(currency);
+  if (s === undefined) {
+    try {
+      s =
+        new Intl.NumberFormat("en", { style: "currency", currency, currencyDisplay: "narrowSymbol" })
+          .formatToParts(0)
+          .find((p) => p.type === "currency")?.value ?? currency;
+    } catch {
+      s = currency;
+    }
+    symbolCache.set(currency, s);
+  }
+  return s;
+}
+
 /**
- * 14000_00 BDT → "BDT 14,000" (code), "৳14,000" (symbol) or "14,000" (none).
+ * 14000_00 BDT → "৳14,000" (symbol, the default), "BDT 14,000" (code) or "14,000" (none).
  * Decimals only appear when the amount has a fractional part, matching the paper quotation.
  */
-export function formatMoney(minor: number | bigint, currency: string, display: MoneyDisplay = "code"): string {
+export function formatMoney(minor: number | bigint, currency: string, display: MoneyDisplay = "symbol"): string {
   const digits = currencyDigits(currency);
   const major = Number(minor) / 10 ** digits;
   const fractional = Math.round(Math.abs(Number(minor))) % 10 ** digits !== 0;
@@ -70,10 +88,9 @@ export function formatMoney(minor: number | bigint, currency: string, display: M
   }).format(major);
   if (display === "none") return num;
   if (display === "code") return `${currency} ${num}`;
-  const symbol =
-    new Intl.NumberFormat("en", { style: "currency", currency, currencyDisplay: "narrowSymbol" })
-      .formatToParts(0)
-      .find((p) => p.type === "currency")?.value ?? currency;
+  const sym = currencySymbol(currency);
+  // A code standing in for a symbol ("TND") needs a space before the number.
+  const symbol = /^[A-Z]{2,}$/.test(sym) ? `${sym} ` : sym;
   return major < 0 ? `-${symbol}${num.replace("-", "")}` : `${symbol}${num}`;
 }
 

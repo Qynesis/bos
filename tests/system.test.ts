@@ -47,7 +47,7 @@ describe("public (committed) secrets", () => {
       .filter((l) => /^[A-Z0-9_]+=/.test(l))
       .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
   );
-  const secretKeys = ["BETTER_AUTH_SECRET", "CRON_SECRET", "SEED_CEO_PASSWORD", "S3_SECRET_ACCESS_KEY", "BOS_DB_PASSWORD", "BOS_S3_SECRET", "DATABASE_URL"];
+  const secretKeys = ["BETTER_AUTH_SECRET", "CRON_SECRET", "SEED_SUPERADMIN_PASSWORD", "S3_SECRET_ACCESS_KEY", "BOS_DB_PASSWORD", "BOS_S3_SECRET", "DATABASE_URL"];
 
   it("knows every secret the committed .env holds (add its fingerprint to env-schema.ts when this fails)", () => {
     const present = secretKeys.filter((k) => committed[k]);

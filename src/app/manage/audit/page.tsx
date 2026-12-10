@@ -66,7 +66,7 @@ function Details({ data }: { data: unknown }) {
 export default async function AuditPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const actor = await requirePagePermission("audit.view");
   const sp = await searchParams;
-  const [data, people] = await Promise.all([listAudit(actor, sp), auditPeople()]);
+  const [data, people] = await Promise.all([listAudit(actor, sp), auditPeople(actor)]);
   const base = "/manage/audit";
   const exportQuery = new URLSearchParams(Object.entries(sp).filter(([k, v]) => k !== "page" && typeof v === "string" && v) as [string, string][]).toString();
   const filtered = Object.entries(sp).some(([k, v]) => k !== "page" && v);

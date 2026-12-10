@@ -150,10 +150,9 @@ export async function setSignInEnabled(actor: Actor, employeeId: string, enabled
   const e = await db.employee.findUnique({ where: { id: employeeId } });
   if (!e?.userId) throw new NotFoundError("Account");
   if (e.userId === actor.userId && !enabled) throw new AppError("You can't turn off your own sign-in.");
-  if (!enabled) {
-    const ceoRole = await db.role.findUnique({ where: { key: "ceo" } });
-    const isCeo = ceoRole && (await db.roleAssignment.findFirst({ where: { userId: e.userId, roleId: ceoRole.id } }));
-    if (isCeo && !actor.access.isCeo) throw new AppError("Only a CEO can turn off a CEO's sign-in.", "FORBIDDEN");
+  if (!enabled && !actor.access.isSuperAdmin) {
+    const owner = await db.roleAssignment.findFirst({ where: { userId: e.userId, role: { key: { in: ["superadmin", "ceo"] } } }, select: { role: { select: { name: true } } } });
+    if (owner) throw new AppError(`You can't turn off a ${owner.role.name}'s sign-in.`, "FORBIDDEN");
   }
   await db.$transaction(async (tx) => {
     await tx.user.update({ where: { id: e.userId! }, data: { disabledAt: enabled ? null : new Date() } });

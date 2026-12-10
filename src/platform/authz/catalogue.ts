@@ -141,9 +141,22 @@ const STAFF_BASE: Permission[] = [
   "documents.signature.use_own",
 ];
 
-/** Seeded roles. CEO and HR can change every role except CEO; changes are audited. */
+/**
+ * Seeded roles; changes are audited.
+ * - Super admin owns BOS: holds every permission, can't be limited, and alone decides who is CEO and what the CEO may do.
+ * - CEO starts with every permission (new catalogue keys included), but only the super admin can turn any of them off.
+ * - Everyone with "Edit what each role can do" can change the other roles.
+ */
 export const DEFAULT_ROLES: readonly DefaultRole[] = [
-  { key: "ceo", name: "CEO", description: "Superadmin. Holds every permission.", scope: "GLOBAL", locked: true, permissions: "ALL" },
+  {
+    key: "superadmin",
+    name: "Super admin",
+    description: "Owns BOS. Holds every permission and decides what the CEO can do.",
+    scope: "GLOBAL",
+    locked: true,
+    permissions: "ALL",
+  },
+  { key: "ceo", name: "CEO", description: "Runs the company.", scope: "GLOBAL", permissions: "ALL" },
   {
     key: "hr",
     name: "HR",
@@ -288,5 +301,6 @@ export const DEFAULT_ROLES: readonly DefaultRole[] = [
   },
 ];
 
+export const SUPERADMIN_ROLE_KEY = "superadmin";
 export const CEO_ROLE_KEY = "ceo";
 export const HR_ROLE_KEY = "hr";

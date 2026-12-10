@@ -1,12 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * The golden path a new company walks on day one, as the CEO: sign in, add a client, start a project, open and
+ * The golden path a new company walks on day one, as the super admin: sign in, add a client, start a project, open and
  * approve a ticket, write and issue a quotation, then hand the device to the client and make sure the workspace
  * is locked behind the staff password.
  */
-const email = process.env.SEED_CEO_EMAIL ?? "ceo@qynesis.com";
-const password = process.env.SEED_CEO_PASSWORD ?? "";
+const email = process.env.SEED_SUPERADMIN_EMAIL ?? "admin@qynesis.com";
+const password = process.env.SEED_SUPERADMIN_PASSWORD ?? "";
 const stamp = Date.now().toString(36);
 const clientName = `Golden Path Traders ${stamp}`;
 const projectName = `Golden path shop ${stamp}`;
@@ -22,7 +22,7 @@ async function signIn(page: Page) {
 }
 
 test("golden path", async ({ page, context }) => {
-  test.skip(!password, "SEED_CEO_PASSWORD is not set");
+  test.skip(!password, "SEED_SUPERADMIN_PASSWORD is not set");
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
 

@@ -4,7 +4,7 @@ import { Paperclip, PencilLine, Replace, Undo2 } from "lucide-react";
 import { Button } from "@/platform/ui/button";
 import { Input, Textarea } from "@/platform/ui/input";
 import { ConfirmAction, F, FormSheet, type FormAction } from "@/platform/ui/form";
-import { formatMoney, toMajor } from "@/platform/money";
+import { currencySymbol, formatMoney, toMajor } from "@/platform/money";
 import { EntryFields, FilesField, type EntryDefaults, type EntryOptions } from "./entry-form";
 
 type Result = { id: string; entryNo: number };
@@ -77,7 +77,7 @@ export function EntryActions({
             submitLabel="Record adjustment"
             onSuccess={go}
           >
-            <F name="amount" label={`Correct amount (${currency})`}>
+            <F name="amount" label={`Correct amount (${currencySymbol(currency)})`}>
               <Input id="amount" name="amount" inputMode="decimal" required className="num" autoComplete="off" placeholder={String(toMajor(effectiveMinor, currency))} />
             </F>
             <ReasonField placeholder="Bank charge of 250 wasn't included" />

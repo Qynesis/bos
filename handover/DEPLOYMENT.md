@@ -112,8 +112,8 @@ nano .env.production
 | `CRON_SECRET` | A generated secret. |
 | `BOS_DB_PASSWORD` | A generated secret. **Set it once, before the first start**: the database keeps the password it was created with. |
 | `BOS_S3_SECRET` | A generated secret (file storage). Same rule: set before the first start. |
-| `SEED_CEO_EMAIL`, `SEED_CEO_NAME` | The first CEO account. Use a real mailbox: password resets go there. |
-| `SEED_CEO_PASSWORD` | A strong temporary password (at least 10 characters). Changed after the first sign-in. |
+| `SEED_SUPERADMIN_EMAIL`, `SEED_SUPERADMIN_NAME` | The first super admin account (the owner of BOS, who makes someone CEO). Use a real mailbox: password resets go there. |
+| `SEED_SUPERADMIN_PASSWORD` | A strong temporary password (at least 10 characters). Changed after the first sign-in. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` | From your relay. Port 587 with `SMTP_SECURE=false` (STARTTLS) or 465 with `true`. |
 | `SMTP_FROM` | `Qynesis BOS <bos@qynesis.com>`, an address on the domain you set up in section 3. |
 | `BOS_BACKUP_DIR` (optional) | Where nightly backups are written. Default `./backups` inside `/srv/bos`. |
@@ -138,7 +138,7 @@ The first build takes 5–10 minutes. Compose then starts, in order:
 
 1. `postgres` and `rustfs` (database and file storage),
 2. `migrate`, which creates the database tables and the storage bucket and adds the starting data (roles, number
-   sequences, categories, document templates, the Qynesis logo and the first CEO), then exits,
+   sequences, categories, document templates, the Qynesis logo and the first super admin), then exits,
 3. `app` (BOS itself, on `127.0.0.1:3200`), `cron` (runs scheduled work every 5 minutes) and `backup`.
 
 Check it:
@@ -188,7 +188,8 @@ cut off.
 
 ## 8. First sign-in and first-day setup
 
-1. Sign in with `SEED_CEO_EMAIL` and `SEED_CEO_PASSWORD`.
+1. Sign in with `SEED_SUPERADMIN_EMAIL` and `SEED_SUPERADMIN_PASSWORD`. This is the super admin: it can do everything
+   and is the only account that can make someone CEO or limit what a CEO can do.
 2. **Account and security** (your name at the bottom of the menu): change the password, then turn on **two-step sign-in** and keep the backup codes in the password
    manager. The starting data never touches this account again, so the temporary password in `.env.production`
    no longer works once you change it.
@@ -202,8 +203,10 @@ cut off.
 6. **Settings → Signatures** and **Settings → Document templates**: add the people who sign documents, and adjust
    the templates.
 7. **People**: add staff and send invitations (each person gets an email link and sets their own password).
-   **People → Departments and titles** for the company structure.
-8. **Access**: review what each role may do (CEO, HR, Manager, Finance, Sales, Staff, Support desk) and give people
+   **People → Departments and titles** for the company structure. To make someone CEO, open their page, then
+   **Access → Give a role → CEO**. The CEO starts with every permission; to take one away, untick it on
+   **Access → CEO** (for every CEO) or add a **Block** exception on that person's Access tab (for one CEO).
+8. **Access**: review what each role may do (Super admin, CEO, HR, Manager, Finance, Sales, Staff, Support desk) and give people
    their company roles. Project roles (Project manager, Team lead, Developer, Designer, QA, Support, Client liaison)
    are given on each project's Team tab.
 9. **Tickets → Routing rules**: who owns support tickets and other kinds by default.

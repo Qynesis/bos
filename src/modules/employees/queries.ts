@@ -2,7 +2,7 @@ import "server-only";
 import { db } from "@/platform/db";
 import type { Actor } from "@/platform/auth/actor";
 import type { Prisma } from "@/generated/prisma/client";
-import { CEO_ROLE_KEY } from "@/platform/authz/catalogue";
+import { CEO_ROLE_KEY, SUPERADMIN_ROLE_KEY } from "@/platform/authz/catalogue";
 import { toISODate } from "@/platform/lib/dates";
 
 export type PeopleFilter = { q?: string; status?: string; department?: string };
@@ -176,6 +176,7 @@ export async function getPerson(actor: Actor, id: string) {
           twoFactor: account.twoFactorEnabled,
           since: account.createdAt,
           lastSeen: account.sessions[0]?.updatedAt ?? null,
+          isSuperAdmin: account.roleAssignments.some((r) => r.role.key === SUPERADMIN_ROLE_KEY),
           isCeo: account.roleAssignments.some((r) => r.role.key === CEO_ROLE_KEY),
           roles: account.roleAssignments.map((r) => ({ ...r.role, since: r.createdAt })),
           overrides: account.overrides,

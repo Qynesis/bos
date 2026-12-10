@@ -9,7 +9,7 @@ import { NewRoleButton } from "@/modules/access/components/role-editor";
 import { Page } from "@/platform/ui/page";
 import { Badge } from "@/platform/ui/badge";
 import { AvatarStack } from "@/platform/ui/avatar";
-import { ALL_PERMISSIONS } from "@/platform/authz/catalogue";
+import { ALL_PERMISSIONS, SUPERADMIN_ROLE_KEY } from "@/platform/authz/catalogue";
 import { createRoleAction } from "./actions";
 
 export const metadata: Metadata = { title: "Access" };
@@ -17,7 +17,8 @@ export const metadata: Metadata = { title: "Access" };
 export default async function AccessPage() {
   const actor = await requireActor();
   if (!actor.can("access.roles.manage") && !actor.can("access.assign")) redirect("/manage/forbidden");
-  const roles = await listRoles();
+  // The super admin role is only shown to a super admin.
+  const roles = (await listRoles()).filter((r) => actor.access.isSuperAdmin || r.key !== SUPERADMIN_ROLE_KEY);
   const section = (title: string, description: string, list: typeof roles) => (
     <section className="mb-10">
       <h2 className="text-title-3 font-semibold">{title}</h2>

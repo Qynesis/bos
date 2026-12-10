@@ -10,8 +10,8 @@ import pg from "pg";
  * Runs after the golden path on the same database, so detail screens use the client, project, ticket and quotation
  * it created; any that are missing are skipped.
  */
-const email = process.env.SEED_CEO_EMAIL ?? "ceo@qynesis.com";
-const password = process.env.SEED_CEO_PASSWORD ?? "";
+const email = process.env.SEED_SUPERADMIN_EMAIL ?? "admin@qynesis.com";
+const password = process.env.SEED_SUPERADMIN_PASSWORD ?? "";
 
 const VIEWPORTS = [
   { name: "phone", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
@@ -28,7 +28,7 @@ let storageState: Awaited<ReturnType<BrowserContext["storageState"]>>;
 test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async ({ browser }) => {
-  test.skip(!password, "SEED_CEO_PASSWORD is not set");
+  test.skip(!password, "SEED_SUPERADMIN_PASSWORD is not set");
   test.setTimeout(180_000);
   const c = new pg.Client({ connectionString: process.env.DATABASE_TEST_URL });
   await c.connect();

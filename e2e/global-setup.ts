@@ -1,7 +1,7 @@
 import { execSync } from "node:child_process";
 import pg from "pg";
 
-/** Fresh bos_test for the golden path: wipe, migrate, seed (roles, numbering, categories, templates, first CEO). */
+/** Fresh bos_test for the golden path: wipe, migrate, seed (roles, numbering, categories, templates, first super admin). */
 export default async function setup() {
   const url = process.env.DATABASE_TEST_URL;
   if (!url || !/\/bos_test(\?|$)/.test(url)) throw new Error("DATABASE_TEST_URL must point at bos_test; the end-to-end tests wipe it.");

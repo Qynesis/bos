@@ -166,7 +166,7 @@ export const documentModel = z.object({
     })
     .default({ font: "Arimo", baseSize: 9.6, tableSize: 8.9, headingSize: 11, headingUppercase: true, accent: "#000000", accentText: "#FFFFFF", border: "#BBBBBB", totalFill: "#EEEEEE", muted: "#555555" }),
   currency: z.string().length(3).default("BDT"),
-  currencyDisplay: z.enum(["code", "symbol"]).default("code"),
+  currencyDisplay: z.enum(["code", "symbol"]).default("symbol"),
   /** Document date (YYYY-MM-DD). Set to the issue date when issued unless fixed. */
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   validDays: z.number().int().min(0).max(3650).default(30),

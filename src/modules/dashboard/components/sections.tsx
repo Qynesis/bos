@@ -81,16 +81,17 @@ function Stat({ label, value, note, tone, noteIcon, href, icon }: { label: strin
   const body = (
     <>
       <p className="flex items-center gap-1.5 text-subhead text-fg-2 [&_svg]:size-4">
-        {icon}
+        {icon && <span className="stat-icon flex">{icon}</span>}
         {label}
       </p>
       <p className="num mt-1 text-title font-bold">{value}</p>
       {note && <p className={cn("mt-0.5 flex items-center gap-1 text-footnote [&_svg]:size-3.5", tone ? toneText[tone] : "text-fg-2")}>{noteIcon}{note}</p>}
     </>
   );
-  const cls = "block min-w-0 rounded-group border border-separator bg-surface p-4";
+  // Colour comes from .stat-tile and the .stat-grid it sits in (globals.css).
+  const cls = "stat-tile block min-w-0 rounded-group border p-4";
   return href ? (
-    <Link href={href} className={cn(cls, "transition-colors hover:bg-hover")}>
+    <Link href={href} className={cn(cls, "transition-colors")}>
       {body}
     </Link>
   ) : (
@@ -145,7 +146,7 @@ export function FocusTiles({ focus }: { focus: Dashboard["focus"] }) {
       <Stat key="requests" icon={<Inbox />} label="New requirements" value={focus.newRequests} href="/manage/clients" note={focus.newRequests ? "From clients, not reviewed yet" : "Nothing to review"} tone={focus.newRequests ? "warning" : undefined} />,
     );
   tiles.push(<Stat key="notifications" icon={<Bell />} label="Notifications" value={focus.notifications} href="/manage/notifications" note={focus.notifications ? "Unread" : "All read"} />);
-  return <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">{tiles}</div>;
+  return <div className="stat-grid grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">{tiles}</div>;
 }
 
 export function MyWork({ tickets, deadlines }: { tickets: Dashboard["myTickets"]; deadlines: Dashboard["deadlines"] }) {
@@ -238,7 +239,7 @@ export function Delivery({ data }: { data: NonNullable<Dashboard["delivery"]> })
       href="/manage/tickets?view=all"
       linkLabel="All open tickets"
     >
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="stat-grid grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Stat label="Projects in progress" value={data.projectCounts.active} note={data.projectCounts.onHold ? `${data.projectCounts.onHold} on hold` : "None on hold"} href="/manage/projects?status=ACTIVE" />
         <Stat label="Open tickets" value={data.open} href="/manage/tickets?view=all" tone={data.overdue ? "danger" : undefined} noteIcon={data.overdue ? <AlertTriangle aria-hidden /> : undefined} note={data.overdue ? `${data.overdue} past due` : "Nothing past due"} />
         <Stat label="Done this week" value={data.closedThisWeek} note={`${closed4} in the last 4 weeks`} href="/manage/tickets?view=closed" />
@@ -329,7 +330,7 @@ export function Team({ data }: { data: NonNullable<Dashboard["team"]> }) {
   const avgHours = workdays.length ? workdays.reduce((s, d) => s + d.hours, 0) / workdays.length : 0;
   return (
     <Section title="Team" description="Daily reports from everyone who can sign in." href="/manage/reports/team" linkLabel="Team reports">
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="stat-grid grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Stat label="Reports today" value={`${data.filed} of ${data.people}`} note={`${pct}% filed`} href="/manage/reports/team" />
         <Stat label="Hours logged today" value={new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(data.hoursToday)} note="From today's reports" />
         <Stat label="Blockers today" value={data.blockers.length + data.moreBlockers} tone={data.blockers.length ? "danger" : undefined} noteIcon={data.blockers.length ? <AlertTriangle aria-hidden /> : undefined} note={data.blockers.length ? "Someone is stuck" : "Nobody reported a blocker"} />
@@ -388,7 +389,7 @@ export function Sales({ data }: { data: NonNullable<Dashboard["sales"]> }) {
   const rate = data.acceptance.total ? Math.round((data.acceptance.accepted / data.acceptance.total) * 100) : null;
   return (
     <Section title="Sales" description={`Quotations and invoices issued, in ${cur}.${data.otherCurrencies.length ? ` Documents in ${data.otherCurrencies.join(", ")} are on the Documents page.` : ""}`} href="/manage/documents" linkLabel="Documents">
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="stat-grid grid grid-cols-2 gap-3 xl:grid-cols-4">
         {data.canDocs && (
           <>
             <Stat label="Quoted this month" value={formatMoney(data.thisMonth.quoted, cur)} note={plural(data.thisMonth.quotes, "quotation") + " issued"} href="/manage/documents" />
@@ -472,7 +473,7 @@ export function Finance({ data }: { data: NonNullable<Dashboard["finance"]> }) {
       href="/manage/finance"
       linkLabel="Finance overview"
     >
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="stat-grid grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Stat label="Income this month" value={formatMoney(data.income, cur)} href="/manage/finance?period=month" />
         <Stat label="Expenses this month" value={formatMoney(data.expense, cur)} href="/manage/finance/ledger" />
         <Stat label="Net this month" value={formatMoney(data.net, cur)} tone={data.net < 0 ? "danger" : undefined} note={data.income > 0 ? `${Math.round((data.net / data.income) * 100)}% of income kept` : undefined} />

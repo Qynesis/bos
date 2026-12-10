@@ -20,7 +20,9 @@ describe("money", () => {
   });
 
   it("formats with the currency code by default, like the paper quotations", () => {
-    expect(formatMoney(1_400_000, "BDT")).toBe("BDT 14,000");
+    expect(formatMoney(1_400_000, "BDT")).toBe("৳14,000");
+    expect(formatMoney(1_400_000, "BDT", "code")).toBe("BDT 14,000");
+    expect(formatMoney(-1_400_000, "BDT")).toBe("-৳14,000");
     expect(formatMoney(850_050, "BDT", "none")).toBe("8,500.50");
   });
 

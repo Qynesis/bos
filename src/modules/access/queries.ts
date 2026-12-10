@@ -1,8 +1,10 @@
 import "server-only";
 import { db } from "@/platform/db";
 import { loadAccess } from "@/platform/auth/actor";
-import { ALL_PERMISSIONS, CEO_ROLE_KEY, type Permission } from "@/platform/authz/catalogue";
+import { ALL_PERMISSIONS, CEO_ROLE_KEY, SUPERADMIN_ROLE_KEY, type Permission } from "@/platform/authz/catalogue";
 import { hasPermission } from "@/platform/authz/engine";
+import { NOT_SUPER_ADMIN } from "@/platform/authz/hidden";
+import type { Actor } from "@/platform/auth/actor";
 
 /**
  * Active users who hold `permission` (company-wide, or on `projectId`). Evaluates each candidate with the same
@@ -36,7 +38,7 @@ export async function accessBreakdown(userId: string) {
     db.roleAssignment.findMany({ where: { userId }, include: { role: { include: { permissions: true } } } }),
     db.permissionOverride.findMany({ where: { userId, projectId: null } }),
   ]);
-  const isCeo = assignments.some((a) => a.role.key === CEO_ROLE_KEY);
+  const isSuperAdmin = assignments.some((a) => a.role.key === SUPERADMIN_ROLE_KEY);
   const byPerm = new Map<string, string[]>();
   for (const a of assignments) {
     if (a.role.scope !== "GLOBAL") continue;
@@ -46,8 +48,8 @@ export async function accessBreakdown(userId: string) {
   const deny = new Set(overrides.filter((o) => o.effect === "DENY").map((o) => o.permissionKey));
   const states = new Map<string, PermissionState>();
   for (const key of ALL_PERMISSIONS) {
-    if (isCeo) {
-      states.set(key, { key, has: true, via: "CEO", blocked: false });
+    if (isSuperAdmin) {
+      states.set(key, { key, has: true, via: "Super admin", blocked: false });
       continue;
     }
     const roles = byPerm.get(key) ?? [];
@@ -55,7 +57,7 @@ export async function accessBreakdown(userId: string) {
     const via = roles.length ? roles.join(", ") : grant.has(key) ? "Exception" : null;
     states.set(key, { key, has: !blocked && Boolean(via), via, blocked });
   }
-  return { isCeo, states };
+  return { isSuperAdmin, states };
 }
 
 export async function globalRoles() {
@@ -108,9 +110,10 @@ export async function getRole(id: string) {
   };
 }
 
-/** Everyone with an account: roles, exceptions, sign-in state. */
-export async function accessPeople() {
+/** Everyone with an account: roles, exceptions, sign-in state. Super admins only for another super admin. */
+export async function accessPeople(viewer: Actor) {
   const users = await db.user.findMany({
+    where: viewer.access.isSuperAdmin ? {} : NOT_SUPER_ADMIN,
     orderBy: [{ disabledAt: { sort: "asc", nulls: "first" } }, { name: "asc" }],
     select: {
       id: true,
@@ -134,6 +137,7 @@ export async function accessPeople() {
     code: u.employee?.code ?? null,
     designation: u.employee?.designation?.name ?? null,
     roles: u.roleAssignments.map((r) => r.role.name),
+    isSuperAdmin: u.roleAssignments.some((r) => r.role.key === SUPERADMIN_ROLE_KEY),
     isCeo: u.roleAssignments.some((r) => r.role.key === CEO_ROLE_KEY),
     grants: u.overrides.filter((o) => o.effect === "GRANT").length,
     denies: u.overrides.filter((o) => o.effect === "DENY").length,

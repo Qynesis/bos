@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { formatMoney, toMajor } from "@/platform/money";
+import { currencySymbol, formatMoney, toMajor } from "@/platform/money";
 import { cn } from "./cn";
 
 /**
@@ -41,7 +41,7 @@ function full(v: number, f: ChartFormat) {
 function axis(v: number, f: ChartFormat) {
   const n = f.kind === "money" ? toMajor(v, f.currency) : v;
   const s = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n);
-  if (f.kind === "money") return f.currency === "BDT" ? `৳${s}` : `${f.currency} ${s}`;
+  if (f.kind === "money") return `${currencySymbol(f.currency)}${s}`;
   return f.kind === "hours" ? `${s}h` : s;
 }
 
