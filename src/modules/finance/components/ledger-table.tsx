@@ -69,7 +69,8 @@ export function LedgerTable({ rows, compact = false }: { rows: LedgerTableRow[];
                 </Link>
               </td>
               <td className={cn("hidden whitespace-nowrap text-fg-2", !compact && "sm:table-cell")}>{shortDate(r.occurredOn)}</td>
-              <td className={cn("max-w-[28rem]", compact ? "min-w-[10rem]" : "min-w-[12rem]")}>
+              {/* w-full + max-w-0 lets the description shrink and truncate, so the amount column always stays in view. */}
+              <td className={cn("w-full max-w-0", compact ? "min-w-[10rem]" : "min-w-[12rem]")}>
                 <span className={cn("block truncate font-medium", r.reversedBy && "line-through decoration-fg-3")}>{r.description}</span>
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-subhead text-fg-2">
                   <span className={cn(!compact && "sm:hidden")}>{shortDate(r.occurredOn)}</span>
