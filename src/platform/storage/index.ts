@@ -71,6 +71,13 @@ export async function putObject(key: string, body: Uint8Array | Buffer, mime: st
   await s3().send(new PutObjectCommand({ Bucket: bucket(), Key: key, Body: body, ContentType: mime }));
 }
 
+/** The object as a stream, for routes that hand a file to the browser without loading it all into memory. */
+export async function getObjectStream(key: string): Promise<{ body: ReadableStream; size?: number; mime?: string }> {
+  const res = await s3().send(new GetObjectCommand({ Bucket: bucket(), Key: key }));
+  if (!res.Body) throw new AppError("File not found in storage.", "NOT_FOUND");
+  return { body: res.Body.transformToWebStream(), size: res.ContentLength, mime: res.ContentType };
+}
+
 export async function getObjectBytes(key: string): Promise<Uint8Array> {
   const res = await s3().send(new GetObjectCommand({ Bucket: bucket(), Key: key }));
   if (!res.Body) throw new AppError("File not found in storage.", "NOT_FOUND");
