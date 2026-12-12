@@ -11,7 +11,8 @@ import { withParam } from "@/platform/lib/url";
 import { longDate, shortDate, todayISO } from "@/platform/lib/dates";
 import { currencySymbol, formatMoney } from "@/platform/money";
 import { cn } from "@/platform/ui/cn";
-import { defaultRange, financeOverview, ledgerOptions } from "@/modules/finance/queries";
+import { defaultRange, financeOverview, ledgerOptions, projectMoney } from "@/modules/finance/queries";
+import { ProjectValueTile, type ProjectValueRow } from "@/modules/finance/components/project-value";
 import { FinanceTabs } from "@/modules/finance/components/tabs";
 import { CategoryBars, MonthlyChart } from "@/modules/finance/components/charts";
 import { LedgerTable } from "@/modules/finance/components/ledger-table";
@@ -34,11 +35,26 @@ export default async function FinanceOverviewPage({ searchParams }: { searchPara
   const actor = await requirePagePermission("finance.view");
   const sp = await searchParams;
   const range = defaultRange(sp);
-  const [data, options] = await Promise.all([financeOverview(actor, range), actor.can("finance.entry.create") ? ledgerOptions() : null]);
+  const [data, options, projects] = await Promise.all([financeOverview(actor, range), actor.can("finance.entry.create") ? ledgerOptions() : null, projectMoney()]);
   const cur = data.currencies.find((c) => c.currency === sp.currency) ?? data.currencies[0];
   const base = "/manage/finance";
   const periodLabel = range.period === "custom" ? `${shortDate(range.from)} – ${shortDate(range.to)}` : `${longDate(range.from)} – today`;
   const receivables = cur ? data.receivables.filter((r) => r.currency === cur.currency) : [];
+  // Project value is all time: what clients agreed to pay (accepted contract, or invoices when they come to more).
+  const valueRows: ProjectValueRow[] = cur
+    ? projects
+        .filter((p) => p.currency === cur.currency)
+        .map((p) => {
+          const value = Math.max(p.contract ?? 0, p.invoiced);
+          return { id: p.id, code: p.code, name: p.name, client: p.client, status: p.status, value, hasContract: p.contract !== null, received: p.received, due: value - p.received };
+        })
+    : [];
+  const valued = valueRows.filter((r) => r.value > 0);
+  const totalValue = valued.reduce((s, r) => s + r.value, 0);
+  const owingProjects = valueRows.filter((r) => r.due > 0);
+  // Invoices not tied to a project are not in any project's figures, so they are added on their own.
+  const looseInvoices = receivables.filter((r) => !r.project);
+  const owed = owingProjects.reduce((s, r) => s + r.due, 0) + looseInvoices.reduce((s, r) => s + r.dueMinor, 0);
 
   return (
     <Page
@@ -86,11 +102,25 @@ export default async function FinanceOverviewPage({ searchParams }: { searchPara
         </div>
       ) : (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
             <Tile label="Income" value={formatMoney(cur.income, cur.currency)} note={`${data.count} entries in this period`} />
             <Tile label="Expenses" value={formatMoney(cur.expense, cur.currency)} />
             <Tile label="Net" value={formatMoney(cur.net, cur.currency)} tone={cur.net < 0 ? "danger" : undefined} note={cur.income > 0 ? `${Math.round((cur.net / cur.income) * 100)}% of income kept` : undefined} />
-            <Tile label="Owed by clients" value={formatMoney(cur.receivable, cur.currency)} note={`${receivables.length} invoice${receivables.length === 1 ? "" : "s"} not fully paid`} />
+            <ProjectValueTile
+              rows={valueRows}
+              currency={cur.currency}
+              label="Project value"
+              value={formatMoney(totalValue, cur.currency)}
+              note={`${valued.length} project${valued.length === 1 ? "" : "s"}, all time`}
+            />
+            <ProjectValueTile
+              rows={valueRows}
+              currency={cur.currency}
+              label="Owed by clients"
+              value={formatMoney(owed, cur.currency)}
+              note={`${owingProjects.length} project${owingProjects.length === 1 ? "" : "s"}${looseInvoices.length ? ` + ${looseInvoices.length} invoice${looseInvoices.length === 1 ? "" : "s"}` : ""}`}
+              initialMoney="due"
+            />
           </div>
 
           <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
