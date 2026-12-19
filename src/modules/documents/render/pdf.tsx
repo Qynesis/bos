@@ -16,7 +16,7 @@ type Style = Exclude<NonNullable<React.ComponentProps<typeof View>["style"]>, re
 const lh = (size: number, factor = 1.12): Style => ({ fontSize: size, lineHeight: `${(size * factor).toFixed(2)}pt` });
 
 let fontsReady = false;
-function registerFonts() {
+export function registerFonts() {
   if (fontsReady) return;
   const dir = path.join(process.cwd(), "public", "fonts");
   Font.register({
@@ -30,7 +30,11 @@ function registerFonts() {
   });
   Font.register({
     family: "NotoSansBengali",
-    fonts: [{ src: path.join(dir, "NotoSansBengali-400.ttf") }, { src: path.join(dir, "NotoSansBengali-700.ttf"), fontWeight: 700 }],
+    // Bengali has no italic; the upright letters stand in so italic text can fall back to this family.
+    fonts: (["normal", "italic"] as const).flatMap((fontStyle) => [
+      { src: path.join(dir, "NotoSansBengali-400.ttf"), fontStyle },
+      { src: path.join(dir, "NotoSansBengali-700.ttf"), fontStyle, fontWeight: 700 },
+    ]),
   });
   // Documents are business text: never hyphenate words across lines.
   Font.registerHyphenationCallback((word) => [word]);
@@ -335,6 +339,9 @@ function Meta({ s }: { s: S }) {
   );
 }
 
+/** Points, as react-pdf counts them. */
+const PAGE_HEIGHT: Record<DocumentModel["page"]["size"], number> = { A4: 841.89, LETTER: 792 };
+
 export function PdfDocument({ model, ctx, assets }: { model: DocumentModel; ctx: RenderContext; assets: PdfAssets }) {
   registerFonts();
   const m = model;
@@ -365,7 +372,8 @@ export function PdfDocument({ model, ctx, assets }: { model: DocumentModel; ctx:
             ))}
         </View>
         {(m.footer.text || m.footer.pageNumbers) && (
-          <View fixed style={{ position: "absolute", bottom: 24, left: margin, right: margin, flexDirection: "row", ...lh(7.5), color: m.theme.muted }}>
+          // Placed from the top: "bottom" is measured against the unsplit content, so on longer documents it lands off the page.
+          <View fixed style={{ position: "absolute", top: PAGE_HEIGHT[m.page.size] - 34, left: margin, right: margin, flexDirection: "row", ...lh(7.5), color: m.theme.muted }}>
             <Text style={{ flex: 1 }}>{s.r(m.footer.text)}</Text>
             {m.footer.pageNumbers && <Text render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} />}
           </View>

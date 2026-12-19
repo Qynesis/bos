@@ -28,7 +28,7 @@ export type ProjectValues = {
 
 type Option = { id: string; name: string; code?: string };
 
-const namePlaceholder: Record<ProjectKind, string> = { CLIENT: "e.g. ShoeStore e-commerce website", INTERNAL: "e.g. Qynpos", TEAM: "e.g. Marketing" };
+const namePlaceholder: Record<ProjectKind, string> = { CLIENT: "e.g. ShoeStore e-commerce website", INTERNAL: "e.g. Qynpos", TEAM: "e.g. Marketing", RESEARCH: "e.g. Voice ordering for Qynpos" };
 
 function Fields({ v, clients, lockClient, create }: { v: ProjectValues; clients: Option[]; lockClient?: boolean; create?: boolean }) {
   const [kind, setKind] = useState<ProjectKind>(v.kind ?? "CLIENT");

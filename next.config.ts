@@ -17,6 +17,7 @@ const nextConfig: NextConfig = {
     "/api/documents/**": ["./public/fonts/**"],
     "/p/d/**": ["./public/fonts/**"],
     "/client/documents/**": ["./public/fonts/**"],
+    "/api/research/**": ["./public/fonts/**"],
   },
   experimental: {
     serverActions: { bodySizeLimit: "4mb" },

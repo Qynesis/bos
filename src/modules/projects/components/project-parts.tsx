@@ -15,7 +15,7 @@ import { Avatar } from "@/platform/ui/avatar";
 import { Badge } from "@/platform/ui/badge";
 import { Dialog } from "@/platform/ui/sheet";
 import { cn } from "@/platform/ui/cn";
-import { projectStatusLabel, statusesFor, type ProjectKind } from "../schema";
+import { projectStatusText, statusesFor, type ProjectKind } from "../schema";
 
 // ── Requirements ───────────────────────────────────────────────────────────
 
@@ -353,6 +353,7 @@ export function TeamList({
 
 // ── Status ─────────────────────────────────────────────────────────────────
 
+/** Research is finished with its own button, which asks for the decision. */
 export function StatusButton({ action, status, kind }: { action: FormAction<null>; status: string; kind: ProjectKind }) {
   return (
     <FormSheet
@@ -367,9 +368,9 @@ export function StatusButton({ action, status, kind }: { action: FormAction<null
     >
       <F name="status" label="Status">
         <Select id="status" name="status" defaultValue={status}>
-          {statusesFor(kind).map((s) => (
+          {statusesFor(kind).filter((s) => kind !== "RESEARCH" || s !== "DELIVERED" || s === status).map((s) => (
             <option key={s} value={s}>
-              {projectStatusLabel[s]}
+              {projectStatusText(kind, s)}
             </option>
           ))}
         </Select>

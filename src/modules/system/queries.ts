@@ -74,6 +74,9 @@ const EVENT_LABEL: Record<string, string> = {
   "intake.submitted": "New requirement",
   "project.member_assigned": "Added to project",
   "document.issued": "Document issued",
+  "research.posted": "Research post",
+  "research.commented": "Research comment",
+  "research.finished": "Research finished",
 };
 
 function summarize(type: string, payload: unknown) {

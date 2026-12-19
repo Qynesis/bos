@@ -11,6 +11,7 @@ export const EMAIL_TYPES = {
   "ticket.updated": "Updates on tickets I'm involved in",
   "project.member": "I'm added to a project",
   "milestone.update": "Milestone updates on my projects",
+  "research.update": "Replies on my research posts, and finished research",
   "announcement": "Announcements",
   "message.mention": "Someone mentions me in a message",
   "document.issued": "A quotation or invoice is issued",

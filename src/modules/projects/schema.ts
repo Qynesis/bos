@@ -1,15 +1,16 @@
 import { z } from "zod";
 import { currency, optDate, optStr, optUrl, optUuid, reqStr } from "@/platform/lib/zod";
 
-/** What the work is for. Tickets, boards, teams and channels work the same for all three; only client projects have a client. */
-export const PROJECT_KINDS = ["CLIENT", "INTERNAL", "TEAM"] as const;
+/** What the work is for. Tickets, boards, teams and channels work the same for all of them; only client projects have a client. */
+export const PROJECT_KINDS = ["CLIENT", "INTERNAL", "TEAM", "RESEARCH"] as const;
 export type ProjectKind = (typeof PROJECT_KINDS)[number];
-export const projectKindLabel: Record<ProjectKind, string> = { CLIENT: "Client project", INTERNAL: "In-house product", TEAM: "Team area" };
-export const projectKindPlural: Record<ProjectKind, string> = { CLIENT: "Client projects", INTERNAL: "In-house products", TEAM: "Team areas" };
+export const projectKindLabel: Record<ProjectKind, string> = { CLIENT: "Client project", INTERNAL: "In-house product", TEAM: "Team area", RESEARCH: "R&D" };
+export const projectKindPlural: Record<ProjectKind, string> = { CLIENT: "Client projects", INTERNAL: "In-house products", TEAM: "Team areas", RESEARCH: "R&D" };
 export const projectKindHint: Record<ProjectKind, string> = {
   CLIENT: "Work for a client, with quotations and invoices.",
   INTERNAL: "Your own product. No client needed.",
   TEAM: "Ongoing team work such as marketing or sales. No client needed.",
+  RESEARCH: "Find something out before building it. Members post files, links, remarks and calculations.",
 };
 export const isProjectKind = (v: unknown): v is ProjectKind => (PROJECT_KINDS as readonly unknown[]).includes(v);
 
@@ -25,6 +26,11 @@ export const projectStatusLabel: Record<ProjectStatus, string> = {
   CLOSED: "Closed",
   CANCELLED: "Cancelled",
 };
+/** Research isn't delivered to anyone: it is finished. */
+export const projectStatusText = (kind: ProjectKind, status: ProjectStatus) => (kind === "RESEARCH" && status === "DELIVERED" ? "Finished" : projectStatusLabel[status]);
+/** Where a project opens. Research has its own section. */
+export const projectHref = (p: { id: string; kind: ProjectKind }) => `/manage/${p.kind === "RESEARCH" ? "research" : "projects"}/${p.id}`;
+
 export const projectStatusTone: Record<ProjectStatus, "neutral" | "accent" | "success" | "warning" | "danger" | "purple"> = {
   LEAD: "neutral",
   QUOTED: "purple",

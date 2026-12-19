@@ -99,6 +99,19 @@ export function navFor(actor: Actor): NavSection[] {
         can("projects.create") && { label: "New project", href: "/manage/projects/new" },
       ),
     },
+    (seesProjects || can("projects.create")) && {
+      key: "research",
+      label: "R&D",
+      icon: "research",
+      href: "/manage/research",
+      children: leaves(
+        { label: "Running", href: "/manage/research" },
+        actor.access.memberProjectIds.size > 0 && { label: "Mine", href: "/manage/research?view=mine" },
+        { label: "Finished", href: "/manage/research?view=finished" },
+        { label: "All research", href: "/manage/research?view=all" },
+        can("projects.create") && { label: "New research", href: "/manage/research/new" },
+      ),
+    },
     {
       key: "tickets",
       label: "Tickets",

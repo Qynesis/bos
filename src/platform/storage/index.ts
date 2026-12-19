@@ -1,6 +1,17 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { GetObjectCommand, PutObjectCommand, S3Client, HeadObjectCommand, HeadBucketCommand } from "@aws-sdk/client-s3";
+import {
+  AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
+  CreateMultipartUploadCommand,
+  DeleteObjectCommand,
+  GetObjectCommand,
+  HeadBucketCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+  S3Client,
+  UploadPartCommand,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { AppError } from "@/platform/errors";
 
@@ -71,9 +82,62 @@ export async function putObject(key: string, body: Uint8Array | Buffer, mime: st
   await s3().send(new PutObjectCommand({ Bucket: bucket(), Key: key, Body: body, ContentType: mime }));
 }
 
-/** The object as a stream, for routes that hand a file to the browser without loading it all into memory. */
-export async function getObjectStream(key: string): Promise<{ body: ReadableStream; size?: number; mime?: string }> {
-  const res = await s3().send(new GetObjectCommand({ Bucket: bucket(), Key: key }));
+const PART_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Stores a file of any size as it arrives, keeping at most one part (8 MB) in memory. Stops and leaves nothing behind
+ * when the body is longer than `maxBytes` or the connection drops. Returns the number of bytes stored.
+ */
+export async function putObjectStream(key: string, body: ReadableStream<Uint8Array>, mime: string, maxBytes: number): Promise<number> {
+  const reader = body.getReader();
+  let chunks: Uint8Array[] = [];
+  let held = 0;
+  let total = 0;
+  let uploadId: string | undefined;
+  const parts: { ETag?: string; PartNumber: number }[] = [];
+  const take = () => {
+    const part = Buffer.concat(chunks);
+    chunks = [];
+    held = 0;
+    return part;
+  };
+  const sendPart = async () => {
+    uploadId ??= (await s3().send(new CreateMultipartUploadCommand({ Bucket: bucket(), Key: key, ContentType: mime }))).UploadId;
+    const PartNumber = parts.length + 1;
+    const res = await s3().send(new UploadPartCommand({ Bucket: bucket(), Key: key, UploadId: uploadId, PartNumber, Body: take() }));
+    parts.push({ ETag: res.ETag, PartNumber });
+  };
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) throw new AppError(`The file is larger than ${Math.round(maxBytes / 1024 / 1024)} MB.`);
+      chunks.push(value);
+      held += value.byteLength;
+      if (held >= PART_BYTES) await sendPart();
+    }
+    if (!total) throw new AppError("The file is empty.");
+    if (!uploadId) await putObject(key, take(), mime);
+    else {
+      if (held) await sendPart();
+      await s3().send(new CompleteMultipartUploadCommand({ Bucket: bucket(), Key: key, UploadId: uploadId, MultipartUpload: { Parts: parts } }));
+    }
+    return total;
+  } catch (e) {
+    await reader.cancel().catch(() => {});
+    if (uploadId) await s3().send(new AbortMultipartUploadCommand({ Bucket: bucket(), Key: key, UploadId: uploadId })).catch(() => {});
+    throw e;
+  }
+}
+
+export async function deleteObject(key: string) {
+  await s3().send(new DeleteObjectCommand({ Bucket: bucket(), Key: key }));
+}
+
+/** The object as a stream, for routes that hand a file to the browser without loading it all into memory. `range` is an HTTP Range ("bytes=0-99"). */
+export async function getObjectStream(key: string, range?: string): Promise<{ body: ReadableStream; size?: number; mime?: string }> {
+  const res = await s3().send(new GetObjectCommand({ Bucket: bucket(), Key: key, Range: range }));
   if (!res.Body) throw new AppError("File not found in storage.", "NOT_FOUND");
   return { body: res.Body.transformToWebStream(), size: res.ContentLength, mime: res.ContentType };
 }

@@ -181,8 +181,8 @@ padlock.
 Already running a reverse proxy in Docker (Traefik, nginx-proxy, another Caddy container)? Put its Docker network
 name in `.env.production` as `BOS_PROXY_NETWORK=<name>`, start BOS with
 `./deploy/docker/compose.sh -f compose.yaml -f deploy/docker/compose.proxy.yaml up -d --build`, and point the proxy
-at `http://bos:3200`. With nginx, set `client_max_body_size 10m;` so file uploads (bills, signatures, logos) aren't
-cut off.
+at `http://bos:3200`. With nginx, set `client_max_body_size 210m;` and `proxy_request_buffering off;` in
+the BOS `server` block: research videos can be 200 MB, and a lower limit refuses them with error 413.
 
 ---
 

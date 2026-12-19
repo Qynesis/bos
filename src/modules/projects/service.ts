@@ -53,7 +53,7 @@ async function ensureProjectChannel(tx: Tx, project: { id: string; name: string;
  * Creates a project (optionally from a client's requirements). Also creates the formal project channel,
  * imports the requirement checklist and can put a project manager on it straight away.
  */
-export type CreateProjectInput = ProjectInput & { intakeId?: string | null; managerEmployeeId?: string | null; importRequirements?: boolean };
+export type CreateProjectInput = ProjectInput & { intakeId?: string | null; managerEmployeeId?: string | null; memberEmployeeIds?: string[]; importRequirements?: boolean };
 
 export async function createProject(actor: Actor, raw: CreateProjectInput) {
   actor.require("projects.create");
@@ -66,8 +66,12 @@ export async function createProject(actor: Actor, raw: CreateProjectInput) {
   const intake = raw.intakeId ? await db.intake.findUnique({ where: { id: raw.intakeId } }) : null;
   if (raw.intakeId && !intake) throw new NotFoundError("Requirements");
   if (intake) actor.require("intake.review");
-  if (raw.managerEmployeeId) actor.require("projects.members.manage");
+  const memberIds = [...new Set(raw.memberEmployeeIds ?? [])].filter((id) => id !== raw.managerEmployeeId);
+  if (raw.managerEmployeeId || memberIds.length) actor.require("projects.members.manage");
   const pmRole = raw.managerEmployeeId ? await db.role.findUnique({ where: { key: "project_manager" } }) : null;
+  const memberRole = memberIds.length ? await db.role.findUniqueOrThrow({ where: { key: "team_member" } }) : null;
+  if (memberIds.length && (await db.employee.count({ where: { id: { in: memberIds }, status: { not: "EXITED" } } })) !== memberIds.length)
+    throw new AppError("Someone you picked isn't on the team any more. Choose again.", "INVALID", { memberIds: "Choose active people." });
 
   const project = await db.$transaction(async (tx) => {
     const code = input.code ?? (await nextNumber(tx, "PROJECT"));
@@ -81,6 +85,11 @@ export async function createProject(actor: Actor, raw: CreateProjectInput) {
     if (raw.managerEmployeeId && pmRole) {
       await tx.projectMember.create({ data: { projectId: p.id, employeeId: raw.managerEmployeeId, roleId: pmRole.id, createdById: actor.userId } });
     }
+    if (memberRole)
+      for (const employeeId of memberIds) {
+        await tx.projectMember.create({ data: { projectId: p.id, employeeId, roleId: memberRole.id, createdById: actor.userId } });
+        await emit(tx, "project.member_assigned", { projectId: p.id, employeeId, roleName: memberRole.name });
+      }
     if (client?.status === "LEAD" && (input.status === "ACTIVE" || input.status === "QUOTED")) {
       await tx.client.update({ where: { id: client.id }, data: { status: "ACTIVE" } });
     }

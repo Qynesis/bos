@@ -30,6 +30,10 @@ export type EventMap = {
     to: string | null;
   };
   "announcement.posted": { announcementId: string };
+  /** R&D (modules/research). */
+  "research.posted": { entryId: string };
+  "research.commented": { commentId: string };
+  "research.finished": { projectId: string; byUserId: string };
   /** One email. Sent by the dispatcher so an SMTP outage means a retry, not a lost message. */
   "mail.send": { to: string; subject: string; html: string; text?: string };
 };

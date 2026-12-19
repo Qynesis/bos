@@ -42,20 +42,22 @@ model User {
   channelMembers    ChannelMember[]
   announcements     Announcement[]
   announcementReads AnnouncementRead[]
+  researchEntries   ResearchEntry[]      @relation("ResearchEntryAuthor")
+  researchComments  ResearchComment[]    @relation("ResearchCommentAuthor")
 
   @@map("users")
 }
 
 model Session {
-  id        String   @id
-  token     String   @unique
-  expiresAt DateTime @map("expires_at")
-  ipAddress String?  @map("ip_address")
-  userAgent String?  @map("user_agent")
-  userId    String   @map("user_id")
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id             String          @id
+  token          String          @unique
+  expiresAt      DateTime        @map("expires_at")
+  ipAddress      String?         @map("ip_address")
+  userAgent      String?         @map("user_agent")
+  userId         String          @map("user_id")
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
   clientModeLock ClientModeLock?
 
   @@index([userId])
@@ -536,6 +538,8 @@ enum ProjectKind {
   INTERNAL
   /// A team's ongoing work that isn't a project (marketing, sales, operations).
   TEAM
+  /// R&D: something the team is finding out before deciding to build it.
+  RESEARCH
 
   @@map("project_kind")
 }
@@ -593,6 +597,8 @@ model Project {
   ticketRoutes      TicketRoute[]
   files             StoredFile[]
   announcements     Announcement[]
+  researchEntries   ResearchEntry[]
+  researchOutcome   ResearchOutcome?
 
   @@index([status])
   @@index([kind])
@@ -1262,24 +1268,113 @@ model ShareLink {
 // ───────────────────────────── platform (files, audit, outbox, notifications) ─────────────────────────────
 
 model StoredFile {
-  id            String       @id @default(uuid(7)) @db.Uuid
-  key           String       @unique
-  name          String
-  mime          String
-  size          Int
-  purpose       String
-  intakeId      String?      @map("intake_id") @db.Uuid
-  intake        Intake?      @relation(fields: [intakeId], references: [id])
-  ledgerEntryId String?      @map("ledger_entry_id") @db.Uuid
-  ledgerEntry   LedgerEntry? @relation(fields: [ledgerEntryId], references: [id])
-  ticketId      String?      @map("ticket_id") @db.Uuid
-  ticket        Ticket?      @relation(fields: [ticketId], references: [id])
-  projectId     String?      @map("project_id") @db.Uuid
-  project       Project?     @relation(fields: [projectId], references: [id])
-  uploadedById  String?      @map("uploaded_by_id")
-  createdAt     DateTime     @default(now()) @map("created_at")
+  id              String         @id @default(uuid(7)) @db.Uuid
+  key             String         @unique
+  name            String
+  mime            String
+  size            Int
+  purpose         String
+  intakeId        String?        @map("intake_id") @db.Uuid
+  intake          Intake?        @relation(fields: [intakeId], references: [id])
+  ledgerEntryId   String?        @map("ledger_entry_id") @db.Uuid
+  ledgerEntry     LedgerEntry?   @relation(fields: [ledgerEntryId], references: [id])
+  ticketId        String?        @map("ticket_id") @db.Uuid
+  ticket          Ticket?        @relation(fields: [ticketId], references: [id])
+  projectId       String?        @map("project_id") @db.Uuid
+  project         Project?       @relation(fields: [projectId], references: [id])
+  uploadedById    String?        @map("uploaded_by_id")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  /// The R&D post this file belongs to. An upload that never became part of a post is removed after a day.
+  researchEntryId String?        @map("research_entry_id") @db.Uuid
+  researchEntry   ResearchEntry? @relation(fields: [researchEntryId], references: [id])
 
+  @@index([researchEntryId])
   @@map("stored_files")
+}
+
+// ───────────────────────────── research (R&D) ─────────────────────────────
+
+enum ResearchEntryKind {
+  DOCUMENT
+  PICTURE
+  VIDEO
+  YOUTUBE
+  REEL
+  DRIVE
+  LINK
+  REMARK
+  MATH
+
+  @@map("research_entry_kind")
+}
+
+/// One piece of research a member added: a file, a link, a remark or a calculation.
+model ResearchEntry {
+  id        String            @id @default(uuid(7)) @db.Uuid
+  projectId String            @map("project_id") @db.Uuid
+  project   Project           @relation(fields: [projectId], references: [id])
+  authorId  String            @map("author_id")
+  author    User              @relation("ResearchEntryAuthor", fields: [authorId], references: [id])
+  kind      ResearchEntryKind
+  title     String
+  body      String?
+  /// Formulas, one per line (kind MATH).
+  formulas  String?
+  url       String?
+  /// Size of the work in points (2, 5 or 10): what the contribution percentages are counted from.
+  points    Int               @default(2)
+  createdAt DateTime          @default(now()) @map("created_at")
+  updatedAt DateTime          @updatedAt @map("updated_at")
+  editedAt  DateTime?         @map("edited_at")
+  deletedAt DateTime?         @map("deleted_at")
+
+  files    StoredFile[]
+  comments ResearchComment[]
+
+  @@index([projectId, createdAt])
+  @@map("research_entries")
+}
+
+/// A comment on a post (parentId null) or a reply to a comment.
+model ResearchComment {
+  id        String            @id @default(uuid(7)) @db.Uuid
+  entryId   String            @map("entry_id") @db.Uuid
+  entry     ResearchEntry     @relation(fields: [entryId], references: [id])
+  parentId  String?           @map("parent_id") @db.Uuid
+  parent    ResearchComment?  @relation("ResearchReplies", fields: [parentId], references: [id])
+  replies   ResearchComment[] @relation("ResearchReplies")
+  authorId  String            @map("author_id")
+  author    User              @relation("ResearchCommentAuthor", fields: [authorId], references: [id])
+  body      String
+  createdAt DateTime          @default(now()) @map("created_at")
+  deletedAt DateTime?         @map("deleted_at")
+
+  @@index([entryId, createdAt])
+  @@map("research_comments")
+}
+
+enum ResearchDecision {
+  /// Build it.
+  GO
+  /// Keep the findings, build later.
+  LATER
+  /// Don't build it.
+  STOP
+
+  @@map("research_decision")
+}
+
+/// What the team concluded when the research was finished. Printed at the top of the report.
+model ResearchOutcome {
+  projectId    String           @id @map("project_id") @db.Uuid
+  project      Project          @relation(fields: [projectId], references: [id])
+  decision     ResearchDecision
+  conclusion   String
+  nextSteps    String?          @map("next_steps")
+  finishedAt   DateTime         @default(now()) @map("finished_at")
+  finishedById String           @map("finished_by_id")
+
+  @@map("research_outcomes")
 }
 
 /// Append-only audit trail of every privileged or business mutation.

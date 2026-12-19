@@ -9,8 +9,8 @@ export type ImageInfo = { mime: "image/png" | "image/jpeg"; width: number; heigh
  * Reads the real type and pixel size from the file's bytes (never trusts the browser's type). Only PNG and JPEG are
  * accepted because the PDF renderer embeds those two; the uploader converts anything else to PNG first.
  */
-export function inspectImage(b: Uint8Array): ImageInfo {
-  if (b.length > MAX_ASSET_BYTES) throw new AppError("The image is larger than 3.5 MB. Use a smaller one.");
+export function inspectImage(b: Uint8Array, maxBytes: number = MAX_ASSET_BYTES): ImageInfo {
+  if (b.length > maxBytes) throw new AppError(`The image is larger than ${maxBytes / 1024 / 1024} MB. Use a smaller one.`);
   const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
   if (b.length > 24 && png.every((v, i) => b[i] === v)) {
     const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);

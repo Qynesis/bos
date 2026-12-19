@@ -82,6 +82,8 @@ export const config = {
     "/manage/:path*",
     "/client/:path*",
     // Internal APIs. Public ones (/api/auth, /api/cron, /api/health, /api/p) stay reachable.
-    "/api/((?!auth|cron|health|p/).*)",
+    // Research uploads are left out because the proxy would hold each (up to 200 MB) body in memory and cut it at 10 MB;
+    // that route checks the client-mode lock itself.
+    "/api/((?!auth|cron|health|p/|research/[^/]+/upload$).*)",
   ],
 };

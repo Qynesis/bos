@@ -3,7 +3,7 @@ import Link from "next/link";
 import { FolderKanban, FolderOpen, Plus } from "lucide-react";
 import { requireActor } from "@/platform/auth/actor";
 import { listProjects, projectStatusCounts } from "@/modules/projects/queries";
-import { PROJECT_KINDS, isProjectKind, projectKindLabel, projectKindPlural, projectStatusLabel, projectStatusTone } from "@/modules/projects/schema";
+import { PROJECT_KINDS, isProjectKind, projectKindLabel, projectHref, projectKindPlural, projectStatusText, projectStatusTone } from "@/modules/projects/schema";
 import { Page } from "@/platform/ui/page";
 import { Badge } from "@/platform/ui/badge";
 import { Button } from "@/platform/ui/button";
@@ -38,7 +38,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       actions={
         actor.can("projects.create") ? (
           <Button asChild size="sm">
-            <Link href={kind ? `/manage/projects/new?kind=${kind}` : "/manage/projects/new"}>
+            <Link href={kind === "RESEARCH" ? "/manage/research/new" : kind ? `/manage/projects/new?kind=${kind}` : "/manage/projects/new"}>
               <Plus /> New project
             </Link>
           </Button>
@@ -97,7 +97,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
               return (
                 <TR key={p.id} className="relative">
                   <td className="min-w-64">
-                    <Link href={`/manage/projects/${p.id}`} className="block after:absolute after:inset-0">
+                    <Link href={projectHref(p)} className="block after:absolute after:inset-0">
                       <span className="block font-semibold text-fg">{p.name}</span>
                       <span className="block text-subhead text-fg-2">
                         <span className="num">{p.code}</span> · {p.client?.name ?? projectKindLabel[p.kind]}
@@ -106,7 +106,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                     </Link>
                   </td>
                   <td>
-                    <Badge tone={projectStatusTone[p.status]}>{projectStatusLabel[p.status]}</Badge>
+                    <Badge tone={projectStatusTone[p.status]}>{projectStatusText(p.kind, p.status)}</Badge>
                   </td>
                   <td>
                     <Due date={p.internalDeliveryOn} done={done} />

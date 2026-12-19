@@ -76,7 +76,7 @@ export async function getProject(actor: Actor, id: string) {
         },
       },
       channel: { select: { id: true } },
-      _count: { select: { tickets: { where: OPEN_TICKET } } },
+      _count: { select: { tickets: { where: OPEN_TICKET }, researchEntries: { where: { deletedAt: null } } } },
     },
   });
   if (!p) return null;

@@ -7,6 +7,7 @@ import { notify } from "./notify";
 import { daysUntil, shortDate } from "@/platform/lib/dates";
 import { generalChannelId, postNotice, type Notice } from "@/modules/messaging/notices";
 import { audienceUserIds } from "@/modules/announcements/service";
+import { decisionLabel, entryKindLabel } from "@/modules/research/schema";
 
 // Sends one queued email; a refusal throws so the outbox retries with back-off.
 on("mail.send", async (p) => {
@@ -224,6 +225,55 @@ function dueWords(iso: string | null) {
   const d = daysUntil(iso) ?? 0;
   return d <= 0 ? "today" : d === 1 ? "tomorrow" : `in ${d} days`;
 }
+
+// ── R&D ────────────────────────────────────────────────────────────────────
+
+const researchTeam = async (projectId: string) => (await db.projectMember.findMany({ where: { projectId, removedAt: null }, select: { employee: { select: { userId: true } } } })).map((m) => m.employee.userId);
+
+on("research.posted", async ({ entryId }, { eventId }) => {
+  const e = await db.researchEntry.findUnique({ where: { id: entryId }, select: { title: true, kind: true, authorId: true, projectId: true, deletedAt: true, author: { select: { name: true } }, project: { select: { name: true } } } });
+  if (!e || e.deletedAt) return;
+  await notify(await researchTeam(e.projectId), {
+    type: "research.update",
+    title: `${e.author.name} added to ${e.project.name}`,
+    body: `${entryKindLabel[e.kind]}: ${e.title}`,
+    url: `/manage/research/${e.projectId}?post=${entryId}`,
+    exclude: e.authorId,
+    email: false,
+    dedupeKey: eventId,
+  });
+});
+
+on("research.commented", async ({ commentId }, { eventId }) => {
+  const c = await db.researchComment.findUnique({
+    where: { id: commentId },
+    select: { body: true, authorId: true, createdAt: true, deletedAt: true, parentId: true, author: { select: { name: true } }, entry: { select: { id: true, title: true, authorId: true, projectId: true } } },
+  });
+  if (!c || c.deletedAt) return;
+  // The person who posted, and everyone who already wrote in the same thread.
+  const thread = c.parentId ? await db.researchComment.findMany({ where: { OR: [{ id: c.parentId }, { parentId: c.parentId }], deletedAt: null, createdAt: { lte: c.createdAt } }, select: { authorId: true } }) : [];
+  await notify([c.entry.authorId, ...thread.map((t) => t.authorId)], {
+    type: "research.update",
+    title: `${c.author.name} ${c.parentId ? "replied" : "commented"} on “${c.entry.title}”`,
+    body: c.body.slice(0, 280),
+    url: `/manage/research/${c.entry.projectId}?post=${c.entry.id}`,
+    exclude: c.authorId,
+    dedupeKey: eventId,
+  });
+});
+
+on("research.finished", async ({ projectId, byUserId }, { eventId }) => {
+  const p = await db.project.findUnique({ where: { id: projectId }, select: { name: true, researchOutcome: { select: { decision: true, conclusion: true } } } });
+  if (!p?.researchOutcome) return;
+  await notify(await researchTeam(projectId), {
+    type: "research.update",
+    title: `Research finished: ${p.name}`,
+    body: `${decisionLabel[p.researchOutcome.decision]}. ${p.researchOutcome.conclusion}`.slice(0, 280),
+    url: `/manage/research/${projectId}`,
+    exclude: byUserId,
+    dedupeKey: eventId,
+  });
+});
 
 // ── Announcements ──────────────────────────────────────────────────────────
 
