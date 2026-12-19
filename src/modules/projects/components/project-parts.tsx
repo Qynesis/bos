@@ -15,7 +15,7 @@ import { Avatar } from "@/platform/ui/avatar";
 import { Badge } from "@/platform/ui/badge";
 import { Dialog } from "@/platform/ui/sheet";
 import { cn } from "@/platform/ui/cn";
-import { PROJECT_STATUSES, projectStatusLabel } from "../schema";
+import { projectStatusLabel, statusesFor, type ProjectKind } from "../schema";
 
 // ── Requirements ───────────────────────────────────────────────────────────
 
@@ -353,7 +353,7 @@ export function TeamList({
 
 // ── Status ─────────────────────────────────────────────────────────────────
 
-export function StatusButton({ action, status }: { action: FormAction<null>; status: string }) {
+export function StatusButton({ action, status, kind }: { action: FormAction<null>; status: string; kind: ProjectKind }) {
   return (
     <FormSheet
       title="Change status"
@@ -367,7 +367,7 @@ export function StatusButton({ action, status }: { action: FormAction<null>; sta
     >
       <F name="status" label="Status">
         <Select id="status" name="status" defaultValue={status}>
-          {PROJECT_STATUSES.map((s) => (
+          {statusesFor(kind).map((s) => (
             <option key={s} value={s}>
               {projectStatusLabel[s]}
             </option>

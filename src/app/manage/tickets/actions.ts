@@ -11,7 +11,7 @@ const ids = (form: FormData, key: string) => form.getAll(key).map(String).filter
 export async function openTicketAction(form: FormData) {
   const actor = await requireActor();
   return runAction(async () => {
-    const t = await T.openTicket(actor, formToObject(form) as never);
+    const t = await T.openTicket(actor, { ...formToObject(form), assigneeIds: ids(form, "assigneeIds") } as never);
     return { id: t.id, status: t.status };
   }, "Ticket opened");
 }

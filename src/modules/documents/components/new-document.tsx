@@ -25,7 +25,7 @@ export function NewDocumentButton({
   kind: Kind;
   action: FormAction<{ id: string }>;
   clients: { id: string; name: string; code: string }[];
-  projects: { id: string; name: string; code: string; clientId: string }[];
+  projects: { id: string; name: string; code: string; clientId: string | null }[];
   templates: { id: string; kind: Kind; name: string; isDefault: boolean }[];
   clientId?: string;
   projectId?: string;

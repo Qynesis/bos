@@ -90,6 +90,8 @@ export const newDocumentInput = z.object({
   projectName: z.string().trim().max(200).optional(),
 });
 
+const NO_CLIENT = "Quotations and invoices are for client projects. This is in-house work without a client.";
+
 export async function createDocument(actor: Actor, raw: z.input<typeof newDocumentInput>): Promise<{ id: string }> {
   const input = newDocumentInput.parse(raw);
   const project = input.projectId
@@ -97,6 +99,7 @@ export async function createDocument(actor: Actor, raw: z.input<typeof newDocume
     : null;
   if (input.projectId && !project) throw new NotFoundError("Project");
   actor.require(createPermission(input.kind), project?.id ?? null);
+  if (project && project.kind !== "CLIENT") throw new AppError(NO_CLIENT, "CONFLICT");
 
   let clientId = project?.clientId ?? input.clientId ?? null;
   if (!clientId && input.newClient) {
@@ -261,9 +264,10 @@ export async function saveDocument(actor: Actor, id: string, raw: z.input<typeof
     if (doc.number) throw new AppError("The project of an issued document can't be changed.", "CONFLICT");
     const p = input.projectId ? await db.project.findUnique({ where: { id: input.projectId }, select: { id: true, clientId: true } }) : null;
     if (input.projectId && !p) throw new NotFoundError("Project");
+    if (p && !p.clientId) throw new AppError(NO_CLIENT, "CONFLICT");
     if (p) actor.require(createPermission(doc.kind), p.id);
     data.project = p ? { connect: { id: p.id } } : { disconnect: true };
-    if (p && input.clientId === undefined) data.client = { connect: { id: p.clientId } };
+    if (p?.clientId && input.clientId === undefined) data.client = { connect: { id: p.clientId } };
   }
 
   const updated = await db.$transaction(async (tx) => {

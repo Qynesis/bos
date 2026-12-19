@@ -6,12 +6,13 @@ import { dispatchSoon, emit } from "@/platform/events/outbox";
 import { nextNumber } from "@/platform/numbering";
 import { AppError, ForbiddenError, NotFoundError } from "@/platform/errors";
 import { dateOnly, todayISO } from "@/platform/lib/dates";
-import { memberInput, projectInput, projectStatusLabel, requirementInput, statusChangeInput, type ProjectInput } from "./schema";
+import { memberInput, projectInput, projectKindLabel, projectStatusLabel, statusesFor, requirementInput, statusChangeInput, type ProjectInput } from "./schema";
 
 function toData(input: ReturnType<typeof projectInput.parse>) {
   return {
     name: input.name,
-    clientId: input.clientId,
+    kind: input.kind,
+    clientId: input.clientId ?? null,
     summary: input.summary ?? null,
     status: input.status,
     priority: input.priority,
@@ -57,8 +58,11 @@ export type CreateProjectInput = ProjectInput & { intakeId?: string | null; mana
 export async function createProject(actor: Actor, raw: CreateProjectInput) {
   actor.require("projects.create");
   const input = projectInput.parse(raw);
-  const client = await db.client.findUnique({ where: { id: input.clientId }, select: { id: true, name: true, status: true } });
-  if (!client) throw new AppError("Choose a client.", "INVALID", { clientId: "Choose a client." });
+  const client = input.clientId ? await db.client.findUnique({ where: { id: input.clientId }, select: { id: true, name: true, status: true } }) : null;
+  if (input.kind === "CLIENT" && !client) throw new AppError("Choose a client.", "INVALID", { clientId: "Choose a client." });
+  if (raw.intakeId && input.kind !== "CLIENT") throw new AppError("A client's requirements become a client project.", "INVALID");
+  if (input.code && (await db.project.findUnique({ where: { code: input.code }, select: { id: true } })))
+    throw new AppError(`The code ${input.code} is already used.`, "CONFLICT", { code: "Already used. Choose another code." });
   const intake = raw.intakeId ? await db.intake.findUnique({ where: { id: raw.intakeId } }) : null;
   if (raw.intakeId && !intake) throw new NotFoundError("Requirements");
   if (intake) actor.require("intake.review");
@@ -66,7 +70,7 @@ export async function createProject(actor: Actor, raw: CreateProjectInput) {
   const pmRole = raw.managerEmployeeId ? await db.role.findUnique({ where: { key: "project_manager" } }) : null;
 
   const project = await db.$transaction(async (tx) => {
-    const code = await nextNumber(tx, "PROJECT");
+    const code = input.code ?? (await nextNumber(tx, "PROJECT"));
     const p = await tx.project.create({ data: { ...toData(input), code, intakeId: intake?.id ?? null, createdById: actor.userId } });
     await ensureProjectChannel(tx, p, actor.userId);
     if (intake && raw.importRequirements !== false) {
@@ -77,10 +81,10 @@ export async function createProject(actor: Actor, raw: CreateProjectInput) {
     if (raw.managerEmployeeId && pmRole) {
       await tx.projectMember.create({ data: { projectId: p.id, employeeId: raw.managerEmployeeId, roleId: pmRole.id, createdById: actor.userId } });
     }
-    if (client.status === "LEAD" && (input.status === "ACTIVE" || input.status === "QUOTED")) {
+    if (client?.status === "LEAD" && (input.status === "ACTIVE" || input.status === "QUOTED")) {
       await tx.client.update({ where: { id: client.id }, data: { status: "ACTIVE" } });
     }
-    await audit(tx, actor.userId, { action: "project.create", entity: "project", entityId: p.id, summary: `Created ${code} “${p.name}” for ${client.name}${intake ? " from requirements" : ""}` });
+    await audit(tx, actor.userId, { action: "project.create", entity: "project", entityId: p.id, summary: `Created ${code} “${p.name}” ${client ? `for ${client.name}` : `(${projectKindLabel[p.kind].toLowerCase()})`}${intake ? " from requirements" : ""}` });
     await emit(tx, "project.created", { projectId: p.id });
     return p;
   });
@@ -99,6 +103,12 @@ export async function updateProject(actor: Actor, id: string, raw: ProjectInput)
   const before = await getOrThrow(id);
   const input = projectInput.parse(raw);
   const data = toData(input);
+  if (before.kind === "CLIENT" && input.kind !== "CLIENT") {
+    // Its paperwork and contract belong to the client, so the client can't be dropped from under them.
+    const docs = await db.document.count({ where: { projectId: id } });
+    if (docs || before.contractMinor !== null || before.intakeId)
+      throw new AppError("This project has a client's requirements, quotations or invoices, so it stays a client project.", "CONFLICT", { kind: "It has client paperwork, so it stays a client project." });
+  }
   return db.$transaction(async (tx) => {
     const p = await tx.project.update({ where: { id }, data });
     if (before.name !== p.name) await tx.channel.updateMany({ where: { projectId: id }, data: { name: p.name } });
@@ -112,6 +122,7 @@ export async function changeProjectStatus(actor: Actor, id: string, raw: Record<
   const before = await getOrThrow(id);
   const input = statusChangeInput.parse(raw);
   if (before.status === input.status) return before;
+  if (!statusesFor(before.kind).includes(input.status)) throw new AppError("Lead and Quoted are for client projects.", "INVALID", { status: "Choose another status." });
   if ((input.status === "CANCELLED" || input.status === "ON_HOLD") && !input.note)
     throw new AppError("Add a short reason so the team knows why.", "INVALID", { note: "Required for this status." });
   return db.$transaction(async (tx) => {

@@ -35,10 +35,12 @@ export const ticketInput = z.object({
   dueOn: optDate,
   /** Optional milestone of the same project (open ones only). */
   milestoneId: optUuid,
+  /** Delegate straight away. Only for people who can approve tickets there: they become responsible for it. */
+  assigneeIds: z.array(z.string().uuid("Choose people from the list.")).max(20, "Assign at most 20 people.").default([]),
 });
 export type TicketInput = z.input<typeof ticketInput>;
 
-export const ticketEditInput = ticketInput.omit({ projectId: true, milestoneId: true });
+export const ticketEditInput = ticketInput.omit({ projectId: true, milestoneId: true, assigneeIds: true });
 
 export const commentInput = z.object({ body: reqStr("Comment", 20000) });
 

@@ -10,7 +10,20 @@ import { cn } from "@/platform/ui/cn";
 import { ticketKindLabel, ticketStatusLabel, ticketStatusTone, type TicketStatus } from "../ticket-schema";
 import type { TicketRowData } from "../tickets-queries";
 
-export function TicketTable({ rows, showProject = true, empty }: { rows: TicketRowData[]; showProject?: boolean; empty?: { title: string; text: string; action?: React.ReactNode } }) {
+type Reply = { by: string; body: string; at: Date };
+
+export function TicketTable({
+  rows,
+  showProject = true,
+  replies,
+  empty,
+}: {
+  rows: TicketRowData[];
+  showProject?: boolean;
+  /** Newest reply per ticket; given, each row shows it (or that nobody has replied). */
+  replies?: Map<string, Reply>;
+  empty?: { title: string; text: string; action?: React.ReactNode };
+}) {
   if (!rows.length)
     return (
       <div className="rounded-group border border-separator bg-surface">
@@ -24,7 +37,7 @@ export function TicketTable({ rows, showProject = true, empty }: { rows: TicketR
       <THead>
         <tr>
           <th>Ticket</th>
-          {showProject && <th className="hidden md:table-cell">Project</th>}
+          {showProject && <th className="hidden md:table-cell">Project or area</th>}
           <th>Status</th>
           <th className="hidden lg:table-cell">Assigned</th>
           <th className="hidden sm:table-cell">Due</th>
@@ -54,6 +67,17 @@ export function TicketTable({ rows, showProject = true, empty }: { rows: TicketR
                       </span>
                     )}
                   </span>
+                  {replies && (
+                    <span className="mt-1 block max-w-xl truncate text-subhead text-fg-2">
+                      {replies.has(t.id) ? (
+                        <>
+                          <span className="font-medium text-fg">{replies.get(t.id)!.by}:</span> {replies.get(t.id)!.body} <span className="text-fg-3">· {relativeTime(replies.get(t.id)!.at)}</span>
+                        </>
+                      ) : (
+                        <span className="text-fg-3">No reply yet</span>
+                      )}
+                    </span>
+                  )}
                 </Link>
               </td>
               {showProject && <td className="hidden max-w-56 truncate text-fg-2 md:table-cell">{t.project.name}</td>}

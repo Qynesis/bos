@@ -114,7 +114,7 @@ export function Studio({
   ...actions
 }: {
   doc: StudioDocument;
-  opts: StudioOpts & { clients: { id: string; name: string; code: string }[]; projects: { id: string; name: string; code: string; clientId: string }[] };
+  opts: StudioOpts & { clients: { id: string; name: string; code: string }[]; projects: { id: string; name: string; code: string; clientId: string | null }[] };
   perms: StudioPerms;
   previewUrl: string;
   backHref: string;
@@ -633,7 +633,7 @@ function DetailsCard({
   model: DocumentModel;
   set: <K extends keyof DocumentModel>(k: K, v: DocumentModel[K]) => void;
   doc: StudioDocument;
-  opts: { clients: { id: string; name: string; code: string }[]; projects: { id: string; name: string; code: string; clientId: string }[] };
+  opts: { clients: { id: string; name: string; code: string }[]; projects: { id: string; name: string; code: string; clientId: string | null }[] };
   clientId: string | null;
   projectId: string | null;
   clientMode: boolean;

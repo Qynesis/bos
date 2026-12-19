@@ -208,7 +208,8 @@ export async function studioOptions(actor: Actor) {
   const [clients, projects, signatories, assets, own] = await Promise.all([
     db.client.findMany({ orderBy: { name: "asc" }, take: 1000, select: { id: true, name: true, code: true } }),
     db.project.findMany({
-      where: actor.can("documents.view") ? {} : { id: { in: [...actor.access.memberProjectIds] } },
+      // Quotations and invoices are for clients, so in-house work isn't offered.
+      where: { kind: "CLIENT", ...(actor.can("documents.view") ? {} : { id: { in: [...actor.access.memberProjectIds] } }) },
       orderBy: { createdAt: "desc" },
       take: 500,
       select: { id: true, name: true, code: true, clientId: true },

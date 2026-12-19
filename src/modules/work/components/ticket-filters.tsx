@@ -2,6 +2,8 @@ import { Kanban, List } from "lucide-react";
 import { ParamSelect, SearchField } from "@/platform/ui/search";
 import { SegmentedLinks } from "@/platform/ui/segmented";
 import { withParam } from "@/platform/lib/url";
+import { PROJECT_KINDS, projectKindPlural } from "@/modules/projects/schema";
+import { ProjectOptions, type ProjectOption } from "@/modules/projects/components/project-options";
 import { TICKET_KINDS, ticketKindLabel } from "../ticket-schema";
 
 export type TicketLayout = "board" | "table";
@@ -44,7 +46,7 @@ export function TicketFilterBar({
   projectTeamLabel = "Project team",
 }: {
   people: { id: string; name: string; member: boolean }[];
-  projects?: { id: string; code: string; name: string }[];
+  projects?: ProjectOption[];
   /** A project's milestones (project page only). */
   milestones?: { id: string; title: string }[];
   /** Whether "Assigned to me" makes sense (the viewer has an employee record). */
@@ -56,13 +58,19 @@ export function TicketFilterBar({
   return (
     <div className="flex flex-wrap items-center gap-2">
       {projects && (
-        <ParamSelect param="project" label="Project" className="w-44">
-          <option value="">Any project</option>
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.code} · {p.name}
+        <ParamSelect param="area" label="Type of work" className="w-44">
+          <option value="">All work</option>
+          {PROJECT_KINDS.map((k) => (
+            <option key={k} value={k}>
+              {projectKindPlural[k]}
             </option>
           ))}
+        </ParamSelect>
+      )}
+      {projects && (
+        <ParamSelect param="project" label="Project or area" className="w-44">
+          <option value="">Any project or area</option>
+          <ProjectOptions projects={projects} />
         </ParamSelect>
       )}
       {milestones && milestones.length > 0 && (

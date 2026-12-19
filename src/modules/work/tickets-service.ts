@@ -146,9 +146,14 @@ async function markResponded(tx: Tx, t: { id: string; openedById: string; firstR
 export async function openTicket(actor: Actor, raw: TicketInput) {
   const input = ticketInput.parse(raw);
   actor.require("tickets.create", input.projectId);
+  // Choosing people now means approving it yourself, so it takes the same rights as approving and assigning later.
+  const assignees = [...new Set(input.assigneeIds)];
+  const delegated = assignees.length > 0;
+  if (delegated && !(actor.can("tickets.approve", input.projectId) && actor.can("tickets.assign", input.projectId)))
+    throw new ForbiddenError("You can open this ticket, but someone who approves tickets here has to assign it.");
   const project = await db.project.findUnique({ where: { id: input.projectId }, select: { id: true, code: true, status: true } });
   if (!project) throw new NotFoundError("Project");
-  if (project.status === "CANCELLED" || project.status === "CLOSED") throw new AppError("This project is closed. Reopen it before adding tickets.", "CONFLICT");
+  if (project.status === "CANCELLED" || project.status === "CLOSED") throw new AppError("This is closed. Reopen it before adding tickets.", "CONFLICT");
   if (input.milestoneId) {
     const ms = await db.projectMilestone.findUnique({ where: { id: input.milestoneId }, select: { projectId: true, status: true, title: true } });
     if (!ms || ms.projectId !== project.id) throw new AppError("Choose a milestone of this project.", "INVALID", { milestoneId: "Choose a milestone of this project." });
@@ -159,7 +164,9 @@ export async function openTicket(actor: Actor, raw: TicketInput) {
     // Lock the project row so two tickets opened at once get distinct numbers.
     await tx.$queryRaw`SELECT id FROM projects WHERE id = ${project.id}::uuid FOR UPDATE`;
     const last = await tx.ticket.findFirst({ where: { projectId: project.id }, orderBy: { number: "desc" }, select: { number: true } });
-    const route = await resolveRoute(tx, project.id, input.kind);
+    if (delegated) await assertAssignable(tx, assignees);
+    // An explicit delegation wins over routing rules.
+    const route = delegated ? null : await resolveRoute(tx, project.id, input.kind);
     const auto = Boolean(route?.autoApprove);
     const t = await tx.ticket.create({
       data: {
@@ -172,9 +179,9 @@ export async function openTicket(actor: Actor, raw: TicketInput) {
         dueOn: input.dueOn ? dateOnly(input.dueOn) : null,
         openedById: actor.userId,
         routeId: route?.id ?? null,
-        status: auto ? "APPROVED" : "OPEN",
-        responsibleId: auto ? route!.ownerUserId : null,
-        approvedAt: auto ? new Date() : null,
+        status: auto || delegated ? "APPROVED" : "OPEN",
+        responsibleId: delegated ? actor.userId : auto ? route!.ownerUserId : null,
+        approvedAt: auto || delegated ? new Date() : null,
         milestoneId: input.milestoneId ?? null,
       },
     });
@@ -186,8 +193,14 @@ export async function openTicket(actor: Actor, raw: TicketInput) {
         await event(tx, t.id, actor.userId, "assigned", null, { add: [route.assigneeId], remove: [] });
       }
     }
-    await audit(tx, actor.userId, { action: "ticket.open", entity: "ticket", entityId: t.id, summary: `Opened ${project.code}-${t.number} “${t.title}”` });
+    if (delegated) {
+      await tx.ticketAssignee.createMany({ data: assignees.map((employeeId) => ({ ticketId: t.id, employeeId })) });
+      await event(tx, t.id, actor.userId, "approved");
+      await event(tx, t.id, actor.userId, "assigned", null, { add: assignees, remove: [] });
+    }
+    await audit(tx, actor.userId, { action: "ticket.open", entity: "ticket", entityId: t.id, summary: `Opened ${project.code}-${t.number} “${t.title}”${delegated ? " and assigned it" : ""}` });
     await emit(tx, "ticket.opened", { ticketId: t.id });
+    if (delegated) await emit(tx, "ticket.assigned", { ticketId: t.id, employeeIds: assignees, byUserId: actor.userId });
     if (auto) await emit(tx, "ticket.approved", { ticketId: t.id, byUserId: route!.ownerUserId });
     if (route?.assigneeId) await emit(tx, "ticket.assigned", { ticketId: t.id, employeeIds: [route.assigneeId], byUserId: actor.userId });
     return t;
@@ -227,13 +240,17 @@ export async function rejectTicket(actor: Actor, id: string, reason: string) {
   dispatchSoon();
 }
 
+/** Everyone on a ticket needs an active account, whatever their role: staff, managers and CEOs alike. */
+async function assertAssignable(tx: Tx, employeeIds: string[]) {
+  if (employeeIds.length > 20) throw new AppError("Assign at most 20 people.", "INVALID");
+  if (!employeeIds.length) return;
+  const ok = await tx.employee.count({ where: { id: { in: employeeIds }, status: { not: "EXITED" }, userId: { not: null } } });
+  if (ok !== employeeIds.length) throw new AppError("Everyone you assign needs an active BOS account.", "INVALID");
+}
+
 async function setAssigneesTx(tx: Tx, actor: Actor, t: Awaited<ReturnType<typeof loadTicket>>, employeeIds: string[]) {
   const wanted = [...new Set(employeeIds)];
-  if (wanted.length > 20) throw new AppError("Assign at most 20 people.", "INVALID");
-  if (wanted.length) {
-    const ok = await tx.employee.count({ where: { id: { in: wanted }, status: { not: "EXITED" }, userId: { not: null } } });
-    if (ok !== wanted.length) throw new AppError("Everyone you assign needs an active BOS account.", "INVALID");
-  }
+  await assertAssignable(tx, wanted);
   const current = t.assignees.map((a) => a.employeeId);
   const add = wanted.filter((x) => !current.includes(x));
   const remove = current.filter((x) => !wanted.includes(x));

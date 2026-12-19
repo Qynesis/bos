@@ -10,7 +10,7 @@ import { PAYMENT_METHODS } from "../schema";
 
 export type EntryOptions = {
   categories: { id: string; key: string; name: string; direction: "IN" | "OUT" | null; archived: boolean }[];
-  projects: { id: string; code: string; name: string; currency: string; clientId: string; status: string }[];
+  projects: { id: string; code: string; name: string; currency: string; clientId: string | null; status: string }[];
   people: { id: string; fullName: string; payBasis: string }[];
   clients: { id: string; name: string; code: string }[];
   invoices: { id: string; number: string; currency: string; clientName: string | null; projectId: string | null; dueMinor: number }[];

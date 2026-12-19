@@ -529,6 +529,17 @@ model IntakeLink {
 
 // ───────────────────────────── projects ─────────────────────────────
 
+enum ProjectKind {
+  /// Work for a client.
+  CLIENT
+  /// The company's own product.
+  INTERNAL
+  /// A team's ongoing work that isn't a project (marketing, sales, operations).
+  TEAM
+
+  @@map("project_kind")
+}
+
 enum ProjectStatus {
   LEAD
   QUOTED
@@ -545,8 +556,10 @@ model Project {
   id                 String        @id @default(uuid(7)) @db.Uuid
   code               String        @unique
   name               String
-  clientId           String        @map("client_id") @db.Uuid
-  client             Client        @relation(fields: [clientId], references: [id])
+  kind               ProjectKind   @default(CLIENT)
+  /// Set exactly when kind is CLIENT (checked in the database).
+  clientId           String?       @map("client_id") @db.Uuid
+  client             Client?       @relation(fields: [clientId], references: [id], onDelete: Restrict)
   intakeId           String?       @map("intake_id") @db.Uuid
   intake             Intake?       @relation(fields: [intakeId], references: [id])
   summary            String?
@@ -582,6 +595,7 @@ model Project {
   announcements     Announcement[]
 
   @@index([status])
+  @@index([kind])
   @@map("projects")
 }
 

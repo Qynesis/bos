@@ -9,7 +9,7 @@ import { shellCounts } from "@/modules/notifications/queries";
 import { browsable, viewWhere } from "@/modules/work/tickets-queries";
 import { ACTIVE_TICKET_STATUSES } from "@/modules/work/ticket-schema";
 import { listProjects, projectVisibility } from "@/modules/projects/queries";
-import { OPEN_PROJECT_STATUSES } from "@/modules/projects/schema";
+import { OPEN_PROJECT_STATUSES, projectKindLabel } from "@/modules/projects/schema";
 import { teamDay } from "@/modules/reports/queries";
 import { documentVisibility } from "@/modules/documents/queries";
 import { financeOverview } from "@/modules/finance/queries";
@@ -89,8 +89,8 @@ async function upcomingDeadlines(actor: Actor, today: string) {
   const items: Item[] = [];
   for (const p of projects) {
     const project = { id: p.id, code: p.code, name: p.name };
-    if (p.internalDeliveryOn && p.internalDeliveryOn <= until) items.push({ id: `${p.id}:internal`, date: p.internalDeliveryOn, what: "Internal delivery", project, client: p.client.name, href: `/manage/projects/${p.id}` });
-    if (p.clientDeliveryOn && p.clientDeliveryOn <= until) items.push({ id: `${p.id}:client`, date: p.clientDeliveryOn, what: "Delivery to client", project, client: p.client.name, href: `/manage/projects/${p.id}` });
+    if (p.internalDeliveryOn && p.internalDeliveryOn <= until) items.push({ id: `${p.id}:internal`, date: p.internalDeliveryOn, what: "Internal delivery", project, client: p.client?.name, href: `/manage/projects/${p.id}` });
+    if (p.clientDeliveryOn && p.clientDeliveryOn <= until) items.push({ id: `${p.id}:client`, date: p.clientDeliveryOn, what: "Delivery to client", project, client: p.client?.name, href: `/manage/projects/${p.id}` });
   }
   for (const m of milestones)
     items.push({ id: m.id, date: m.dueOn!, what: m.title, project: m.project, href: `/manage/projects/${m.project.id}/milestones/${m.id}`, milestone: { atRisk: m.atRisk, client: m.kind === "CLIENT" } });
@@ -139,7 +139,7 @@ async function deliveryStats(actor: Actor, today: string) {
       code: p.code,
       name: p.name,
       status: p.status,
-      client: p.client.name,
+      client: p.client?.name ?? projectKindLabel[p.kind],
       internalDeliveryOn: p.internalDeliveryOn,
       clientDeliveryOn: p.clientDeliveryOn,
       openTickets: p._count.tickets,

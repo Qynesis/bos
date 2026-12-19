@@ -88,13 +88,22 @@ export function ProjectFinancePanel({
         {m.otherCurrencies.length > 0 && <span className="text-subhead text-fg-2">Also recorded in {m.otherCurrencies.join(", ")}; those amounts are in the ledger, not in these figures.</span>}
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
-        <Figure label="Contract value" value={m.contract === null ? "Not set" : fm(m.contract)} note={m.contract === null ? "Set when a quotation is accepted" : undefined} />
-        <Figure label="Invoiced" value={fm(m.invoiced)} note={m.contract ? `${Math.round((m.invoiced / m.contract) * 100)}% of contract` : undefined} />
-        <Figure label="Received" value={fm(m.received)} />
-        <Figure label="Client still owes" value={fm(Math.max(m.clientDue, 0))} note={m.clientDue < 0 ? `Received ${fm(-m.clientDue)} more than agreed` : m.contract !== null && m.invoiced <= m.contract ? "Contract minus received" : "Invoiced minus received"} tone={m.clientDue > 0 ? "danger" : undefined} />
+      <div className={cn("grid grid-cols-2 gap-3", m.kind === "CLIENT" ? "md:grid-cols-3 2xl:grid-cols-6" : "lg:grid-cols-4")}>
+        {m.kind === "CLIENT" ? (
+          <>
+            <Figure label="Contract value" value={m.contract === null ? "Not set" : fm(m.contract)} note={m.contract === null ? "Set when a quotation is accepted" : undefined} />
+            <Figure label="Invoiced" value={fm(m.invoiced)} note={m.contract ? `${Math.round((m.invoiced / m.contract) * 100)}% of contract` : undefined} />
+            <Figure label="Received" value={fm(m.received)} />
+            <Figure label="Client still owes" value={fm(Math.max(m.clientDue, 0))} note={m.clientDue < 0 ? `Received ${fm(-m.clientDue)} more than agreed` : m.contract !== null && m.invoiced <= m.contract ? "Contract minus received" : "Invoiced minus received"} tone={m.clientDue > 0 ? "danger" : undefined} />
+          </>
+        ) : (
+          <>
+            <Figure label="Budget" value={m.budget ? fm(m.budget) : "Not set"} />
+            <Figure label="Received" value={fm(m.received)} />
+          </>
+        )}
         <Figure label="Spent" value={fm(m.expenses)} note={m.budget ? `${fm(m.budgetLeft)} of budget left` : "No budget set"} tone={m.budget > 0 && m.budgetLeft < 0 ? "danger" : undefined} />
-        <Figure label="Margin so far" value={fm(m.margin)} note={m.received > 0 ? `${Math.round((m.margin / m.received) * 100)}% of received` : "Received minus spent"} tone={m.margin < 0 ? "danger" : undefined} />
+        <Figure label={m.kind === "CLIENT" ? "Margin so far" : "Net so far"} value={fm(m.margin)} note={m.received > 0 ? `${Math.round((m.margin / m.received) * 100)}% of received` : "Received minus spent"} tone={m.margin < 0 ? "danger" : undefined} />
       </div>
 
       <div className="grid gap-6 xl:grid-cols-2">

@@ -2,7 +2,7 @@ import "server-only";
 import { db } from "@/platform/db";
 import type { Actor } from "@/platform/auth/actor";
 import type { Prisma } from "@/generated/prisma/client";
-import { PROJECT_STATUSES, type ProjectStatus } from "./schema";
+import { PROJECT_STATUSES, type ProjectKind, type ProjectStatus } from "./schema";
 
 /** Directory rule (PM note): every signed-in staff member sees the directory; otherwise only own projects. */
 export function projectVisibility(actor: Actor): Prisma.ProjectWhereInput {
@@ -16,7 +16,7 @@ export function canOpenProject(actor: Actor, projectId: string): boolean {
 
 const OPEN_TICKET: Prisma.TicketWhereInput = { status: { in: ["OPEN", "APPROVED", "IN_PROGRESS", "IN_REVIEW"] } };
 
-export type ProjectListFilter = { q?: string; status?: string; scope?: "all" | "mine" | "due"; clientId?: string };
+export type ProjectListFilter = { q?: string; status?: string; scope?: "all" | "mine" | "due"; clientId?: string; kind?: ProjectKind };
 
 export async function listProjects(actor: Actor, f: ProjectListFilter = {}) {
   const where: Prisma.ProjectWhereInput = { AND: [projectVisibility(actor)] };
@@ -26,6 +26,7 @@ export async function listProjects(actor: Actor, f: ProjectListFilter = {}) {
   else if (f.status && (PROJECT_STATUSES as readonly string[]).includes(f.status)) and.push({ status: f.status as ProjectStatus });
   if (f.scope === "mine") and.push({ id: { in: [...actor.access.memberProjectIds] } });
   if (f.clientId) and.push({ clientId: f.clientId });
+  if (f.kind) and.push({ kind: f.kind });
   return db.project.findMany({
     where,
     orderBy: [{ status: "asc" }, { internalDeliveryOn: { sort: "asc", nulls: "last" } }, { createdAt: "desc" }],
@@ -34,6 +35,7 @@ export async function listProjects(actor: Actor, f: ProjectListFilter = {}) {
       id: true,
       code: true,
       name: true,
+      kind: true,
       status: true,
       priority: true,
       clientDeliveryOn: true,
@@ -50,8 +52,8 @@ export async function listProjects(actor: Actor, f: ProjectListFilter = {}) {
 
 export type ProjectListRow = Awaited<ReturnType<typeof listProjects>>[number];
 
-export async function projectStatusCounts(actor: Actor) {
-  const g = await db.project.groupBy({ by: ["status"], where: projectVisibility(actor), _count: true });
+export async function projectStatusCounts(actor: Actor, kind?: ProjectKind) {
+  const g = await db.project.groupBy({ by: ["status"], where: { AND: [projectVisibility(actor), kind ? { kind } : {}] }, _count: true });
   return Object.fromEntries(g.map((x) => [x.status, x._count])) as Partial<Record<ProjectStatus, number>>;
 }
 
@@ -97,8 +99,8 @@ export async function projectActivity(id: string, take = 30) {
 export async function projectOptions(actor: Actor) {
   return db.project.findMany({
     where: { AND: [projectVisibility(actor), { status: { notIn: ["CANCELLED", "CLOSED"] } }] },
-    orderBy: { name: "asc" },
-    select: { id: true, code: true, name: true },
+    orderBy: [{ kind: "asc" }, { name: "asc" }],
+    select: { id: true, code: true, name: true, kind: true },
   });
 }
 

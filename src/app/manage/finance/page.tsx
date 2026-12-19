@@ -43,10 +43,10 @@ export default async function FinanceOverviewPage({ searchParams }: { searchPara
   // Project value is all time: what clients agreed to pay (accepted contract, or invoices when they come to more).
   const valueRows: ProjectValueRow[] = cur
     ? projects
-        .filter((p) => p.currency === cur.currency)
+        .filter((p) => p.kind === "CLIENT" && p.currency === cur.currency)
         .map((p) => {
           const value = Math.max(p.contract ?? 0, p.invoiced);
-          return { id: p.id, code: p.code, name: p.name, client: p.client, status: p.status, value, hasContract: p.contract !== null, received: p.received, due: value - p.received };
+          return { id: p.id, code: p.code, name: p.name, client: p.client ?? "", status: p.status, value, hasContract: p.contract !== null, received: p.received, due: value - p.received };
         })
     : [];
   const valued = valueRows.filter((r) => r.value > 0);

@@ -5,6 +5,7 @@ import { ForbiddenError } from "@/platform/errors";
 import { dateOnly, todayISO } from "@/platform/lib/dates";
 import type { LedgerKind, Prisma } from "@/generated/prisma/client";
 import { receivedFor } from "./ledger";
+import type { ProjectKind } from "@/modules/projects/schema";
 
 export const PAGE_SIZE = 100;
 
@@ -303,7 +304,9 @@ export type ProjectMoney = {
   code: string;
   name: string;
   status: string;
-  client: string;
+  kind: ProjectKind;
+  /** null for in-house products and team areas. */
+  client: string | null;
   currency: string;
   contract: number | null;
   invoiced: number;
@@ -325,7 +328,7 @@ export async function projectMoney(projectIds?: string[]): Promise<ProjectMoney[
   const projects = await db.project.findMany({
     where: projectIds ? { id: { in: projectIds } } : { status: { not: "CANCELLED" } },
     orderBy: [{ status: "asc" }, { name: "asc" }],
-    select: { id: true, code: true, name: true, status: true, currency: true, contractMinor: true, client: { select: { name: true } } },
+    select: { id: true, code: true, name: true, kind: true, status: true, currency: true, contractMinor: true, client: { select: { name: true } } },
   });
   if (!projects.length) return [];
   const ids = projects.map((p) => p.id);
@@ -364,13 +367,14 @@ export async function projectMoney(projectIds?: string[]): Promise<ProjectMoney[
       code: p.code,
       name: p.name,
       status: p.status,
-      client: p.client.name,
+      kind: p.kind,
+      client: p.client?.name ?? null,
       currency: cur,
       contract: p.contractMinor === null ? null : Number(p.contractMinor),
       invoiced,
       received,
       // What the client agreed to pay (the accepted contract, or the invoices if they come to more) minus what came in.
-      clientDue: Math.max(p.contractMinor === null ? 0 : Number(p.contractMinor), invoiced) - received,
+      clientDue: p.kind === "CLIENT" ? Math.max(p.contractMinor === null ? 0 : Number(p.contractMinor), invoiced) - received : 0,
       expenses,
       budget,
       budgetLeft: budget - expenses,

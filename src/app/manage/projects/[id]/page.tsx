@@ -5,7 +5,7 @@ import { ExternalLink, FolderOpen, GitBranch, MessageCircle } from "lucide-react
 import { requireActor } from "@/platform/auth/actor";
 import { employeeOptions, getProject, projectActivity, projectRoleOptions, userNames } from "@/modules/projects/queries";
 import { clientOptions } from "@/modules/clients/queries";
-import { projectPriorityLabel, projectStatusLabel, projectStatusTone } from "@/modules/projects/schema";
+import { projectKindLabel, projectPriorityLabel, projectStatusLabel, projectStatusTone } from "@/modules/projects/schema";
 import { EditProjectButton } from "@/modules/projects/components/project-forms";
 import { RequirementsList, StatusButton, TeamList } from "@/modules/projects/components/project-parts";
 import { milestoneFilterOptions, ownerOptions, projectMilestones, unplannedTicketCount } from "@/modules/milestones/queries";
@@ -23,7 +23,7 @@ import { Due, Progress } from "@/platform/ui/due";
 import { formatMoney } from "@/platform/money";
 import { relativeTime, shortDate, toISODate } from "@/platform/lib/dates";
 import * as A from "../actions";
-import { assigneeFilterOptions, boardTickets, listTickets } from "@/modules/work/tickets-queries";
+import { assignablePeople, assigneeFilterOptions, boardTickets, listTickets } from "@/modules/work/tickets-queries";
 import { TicketTable } from "@/modules/work/components/ticket-table";
 import { TicketBoard } from "@/modules/work/components/ticket-board";
 import { LayoutSwitch, TicketFilterBar, type TicketLayout } from "@/modules/work/components/ticket-filters";
@@ -56,7 +56,8 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   if (!p) notFound();
   const sp = await searchParams;
   const requested: Tab = (TABS as readonly string[]).includes(sp.tab ?? "") ? (sp.tab as Tab) : "overview";
-  const tab: Tab = requested === "finance" && !p.canSeeMoney ? "overview" : requested;
+  const forClient = p.kind === "CLIENT";
+  const tab: Tab = (requested === "finance" && !p.canSeeMoney) || (requested === "documents" && !forClient) ? "overview" : requested;
   const canEdit = actor.can("projects.update", id);
   const canManageTeam = actor.can("projects.members.manage", id);
   const done = p.status === "DELIVERED" || p.status === "CLOSED" || p.status === "CANCELLED";
@@ -97,7 +98,9 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
       : [[], [], null, [], []];
   const ticketsFiltered = Boolean(sp.kind || sp.q || sp.who || sp.ms);
   const canAddTicket = actor.can("tickets.create", id) && p.status !== "CANCELLED" && p.status !== "CLOSED";
-  const canDocs = actor.can("documents.view", id);
+  const canDelegate = canAddTicket && actor.can("tickets.approve", id) && actor.can("tickets.assign", id);
+  const assignable = tab === "tickets" && canDelegate ? await assignablePeople(id) : [];
+  const canDocs = forClient && actor.can("documents.view", id);
   const [docs, docOpts, docTemplates] =
     tab === "documents" && canDocs ? await Promise.all([listDocuments(actor, { projectId: id, status: "all" }), studioOptions(actor), templateOptions()]) : [[], null, []];
   const canBudget = actor.can("finance.budget.manage", id);
@@ -113,7 +116,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
         clients={docOpts.clients}
         projects={docOpts.projects}
         templates={docTemplates}
-        clientId={p.clientId}
+        clientId={p.clientId ?? undefined}
         projectId={id}
       />
     ) : null;
@@ -139,9 +142,13 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
           <Badge tone={projectStatusTone[p.status]}>{projectStatusLabel[p.status]}</Badge>
           <span className="num">{p.code}</span>
           <span aria-hidden>·</span>
-          <Link href={`/manage/clients/${p.client.id}`} className="text-accent hover:underline">
-            {p.client.name}
-          </Link>
+          {p.client ? (
+            <Link href={`/manage/clients/${p.client.id}`} className="text-accent hover:underline">
+              {p.client.name}
+            </Link>
+          ) : (
+            <span>{projectKindLabel[p.kind]}</span>
+          )}
         </span>
       }
       actions={
@@ -153,14 +160,15 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
               </Link>
             </Button>
           )}
-          {canEdit && <StatusButton action={A.changeStatusAction.bind(null, id)} status={p.status} />}
+          {canEdit && <StatusButton action={A.changeStatusAction.bind(null, id)} status={p.status} kind={p.kind} />}
           {canEdit && (
             <EditProjectButton
               action={A.updateProjectAction.bind(null, id)}
               clients={clients.map((c) => ({ id: c.id, name: c.name, code: c.code }))}
               values={{
                 name: p.name,
-                clientId: p.clientId,
+                kind: p.kind,
+                clientId: p.clientId ?? undefined,
                 summary: p.summary,
                 status: p.status,
                 priority: p.priority,
@@ -199,20 +207,22 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
                 <p className="whitespace-pre-wrap px-4 py-3 text-body leading-relaxed">{p.summary}</p>
               </Group>
             )}
-            <Group title="Delivery">
-              <KV label="Internal delivery">
+            <Group title={forClient ? "Delivery" : "Progress"}>
+              <KV label={forClient ? "Internal delivery" : "Target date"}>
                 <Due date={p.internalDeliveryOn} done={done} className="text-right" />
               </KV>
-              <KV label="Client delivery (original)">
-                <Due date={p.clientDeliveryOn} done={done} className="text-right" />
-              </KV>
+              {forClient && (
+                <KV label="Client delivery (original)">
+                  <Due date={p.clientDeliveryOn} done={done} className="text-right" />
+                </KV>
+              )}
               <KV label="Started">{p.startOn ? shortDate(p.startOn) : null}</KV>
               <KV label="Requirements">{p.requirements.length ? <Progress value={reqDone} total={p.requirements.length} className="ml-auto w-40" /> : null}</KV>
               <KV label="Open issues">
                 <span className="num">{p._count.tickets}</span>
               </KV>
               <KV label="Priority">{projectPriorityLabel[p.priority]}</KV>
-              {p.canSeeMoney && <KV label="Contract value">{p.contractMinor !== null ? <span className="num">{formatMoney(p.contractMinor, p.currency)}</span> : "Set when a quotation is accepted"}</KV>}
+              {forClient && p.canSeeMoney && <KV label="Contract value">{p.contractMinor !== null ? <span className="num">{formatMoney(p.contractMinor, p.currency)}</span> : "Set when a quotation is accepted"}</KV>}
             </Group>
             <Group
               title="Milestones"
@@ -233,22 +243,24 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
             </Group>
           </div>
           <div className="space-y-8">
-            <Group title="Client">
-              <KV label="Name">
-                <Link href={`/manage/clients/${p.client.id}`} className="text-accent">
-                  {p.client.name}
-                </Link>
-              </KV>
-              <KV label="Phone">{p.client.phone ? <a href={`tel:${p.client.phone}`}>{p.client.phone}</a> : null}</KV>
-              <KV label="Email">{p.client.email}</KV>
-              {p.intake && (
-                <KV label="Requirements">
-                  <Link href={`/manage/clients/${p.client.id}/requirements/${p.intake.id}`} className="text-accent">
-                    {p.intake.title}
+            {p.client && (
+              <Group title="Client">
+                <KV label="Name">
+                  <Link href={`/manage/clients/${p.client.id}`} className="text-accent">
+                    {p.client.name}
                   </Link>
                 </KV>
-              )}
-            </Group>
+                <KV label="Phone">{p.client.phone ? <a href={`tel:${p.client.phone}`}>{p.client.phone}</a> : null}</KV>
+                <KV label="Email">{p.client.email}</KV>
+                {p.intake && (
+                  <KV label="Requirements">
+                    <Link href={`/manage/clients/${p.client.id}/requirements/${p.intake.id}`} className="text-accent">
+                      {p.intake.title}
+                    </Link>
+                  </KV>
+                )}
+              </Group>
+            )}
             <Group title="Links">
               <KV label={<span className="inline-flex items-center gap-2"><FolderOpen className="size-4" /> Drive folder</span>}>
                 {p.driveUrl ? (
@@ -375,7 +387,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
               <LayoutSwitch base={base} sp={sp} value={layout} fallback="board" />
               <TicketFilterBar people={ticketPeople} milestones={msFilter} canBeAssigned={Boolean(actor.employeeId)} />
             </div>
-            {canAddTicket && <NewTicketButton action={openTicketAction} projects={[]} projectId={id} milestones={msFilter.filter((m) => m.open)} />}
+            {canAddTicket && <NewTicketButton action={openTicketAction} projects={[]} projectId={id} milestones={msFilter.filter((m) => m.open)} people={assignable} canDelegate={canDelegate} />}
           </div>
           {board ? (
             <TicketBoard

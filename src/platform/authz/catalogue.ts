@@ -289,6 +289,7 @@ export const DEFAULT_ROLES: readonly DefaultRole[] = [
     scope: "PROJECT",
     permissions: ["tickets.create", "tickets.approve", "tickets.assign", "tickets.update_any", "tickets.routing.manage"],
   },
+  { key: "team_member", name: "Member", description: "Does the work in a team area or on a product.", scope: "PROJECT", permissions: ["tickets.create"] },
   { key: "developer", name: "Developer", description: "Builds the project.", scope: "PROJECT", permissions: ["tickets.create"] },
   { key: "designer", name: "Designer", description: "Designs the project.", scope: "PROJECT", permissions: ["tickets.create"] },
   { key: "qa", name: "QA", description: "Tests the project.", scope: "PROJECT", permissions: ["tickets.create", "tickets.update_any"] },

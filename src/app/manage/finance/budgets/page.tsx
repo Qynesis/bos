@@ -11,7 +11,7 @@ import { formatMoney } from "@/platform/money";
 import { cn } from "@/platform/ui/cn";
 import { projectMoney } from "@/modules/finance/queries";
 import { FinanceTabs } from "@/modules/finance/components/tabs";
-import { projectStatusLabel, projectStatusTone } from "@/modules/projects/schema";
+import { projectKindLabel, projectStatusLabel, projectStatusTone } from "@/modules/projects/schema";
 
 export const metadata: Metadata = { title: "Project budgets" };
 
@@ -75,13 +75,13 @@ export default async function BudgetsPage({ searchParams }: { searchParams: Prom
                         {r.name}
                       </Link>
                       <span className="flex flex-wrap items-center gap-2 text-subhead text-fg-2">
-                        {r.code} · {r.client}
+                        {r.code} · {r.client ?? projectKindLabel[r.kind]}
                         <Badge tone={projectStatusTone[r.status as keyof typeof projectStatusTone]}>{projectStatusLabel[r.status as keyof typeof projectStatusLabel]}</Badge>
                       </span>
                     </td>
                     <td className="num hidden whitespace-nowrap text-right md:table-cell">{r.contract === null ? <span className="text-fg-3">—</span> : fm(r.contract)}</td>
                     <td className="num whitespace-nowrap text-right">{fm(r.received)}</td>
-                    <td className={cn("num hidden whitespace-nowrap text-right lg:table-cell", r.clientDue > 0 && "font-medium")}>{fm(r.clientDue)}</td>
+                    <td className={cn("num hidden whitespace-nowrap text-right lg:table-cell", r.clientDue > 0 && "font-medium")}>{r.kind === "CLIENT" ? fm(r.clientDue) : <span className="text-fg-3">—</span>}</td>
                     <td className="num hidden whitespace-nowrap text-right md:table-cell">
                       <span className={cn(over && "font-semibold text-danger")}>{fm(r.expenses)}</span>
                       <span className="block text-subhead text-fg-2">{r.budget ? `of ${fm(r.budget)}` : "no budget"}</span>

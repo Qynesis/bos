@@ -12,6 +12,7 @@ import { Badge } from "@/platform/ui/badge";
 import { Avatar } from "@/platform/ui/avatar";
 import { Due } from "@/platform/ui/due";
 import { relativeTime, shortDate, toISODate } from "@/platform/lib/dates";
+import { projectKindLabel } from "@/modules/projects/schema";
 import * as A from "../actions";
 import { milestoneOptions } from "@/modules/milestones/queries";
 import { TicketMilestonePicker } from "@/modules/milestones/components/milestone-forms";
@@ -189,7 +190,7 @@ export default async function TicketPage({ params }: { params: Promise<{ id: str
                 {t.project.code}
               </Link>
             </KV>
-            <KV label="Client">{t.project.client.name}</KV>
+            {t.project.client ? <KV label="Client">{t.project.client.name}</KV> : <KV label="Type">{projectKindLabel[t.project.kind]}</KV>}
             <KV label="Milestone">
               {canPickMilestone ? (
                 <TicketMilestonePicker value={t.milestone?.id ?? null} options={msOptions} action={setTicketMilestoneAction.bind(null, t.id)} />

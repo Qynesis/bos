@@ -12,6 +12,7 @@ import { NewDocumentButton } from "@/modules/documents/components/new-document";
 import { createDocumentAction } from "./documents/actions";
 import { projectOptions } from "@/modules/projects/queries";
 import { NewTicketButton } from "@/modules/work/components/ticket-forms";
+import { assignablePeople } from "@/modules/work/tickets-queries";
 import { openTicketAction } from "./tickets/actions";
 import { Delivery, Finance, FocusTiles, MyWork, Sales, Team } from "@/modules/dashboard/components/sections";
 import { bannerAnnouncements } from "@/modules/announcements/queries";
@@ -35,7 +36,10 @@ export default async function Home() {
     actor.canAnywhere("tickets.create") ? projectOptions(actor) : [],
     bannerAnnouncements(actor),
   ]);
-  const ticketProjects = projects.filter((p) => actor.can("tickets.create", p.id));
+  const ticketProjects = projects
+    .filter((p) => actor.can("tickets.create", p.id))
+    .map((p) => ({ ...p, delegate: actor.can("tickets.approve", p.id) && actor.can("tickets.assign", p.id) }));
+  const assignable = ticketProjects.some((p) => p.delegate) ? await assignablePeople() : [];
   const first = actor.name.split(" ")[0];
 
   return (
@@ -52,7 +56,7 @@ export default async function Home() {
               </Link>
             </Button>
           )}
-          {ticketProjects.length > 0 && <NewTicketButton action={openTicketAction} projects={ticketProjects} />}
+          {ticketProjects.length > 0 && <NewTicketButton action={openTicketAction} projects={ticketProjects} people={assignable} />}
           {quote && <NewDocumentButton kind="QUOTATION" label="New quotation" action={createDocumentAction} clients={quote[0].clients} projects={quote[0].projects} templates={quote[1]} />}
           {!canQuote && actor.can("clients.create") && (
             <Button size="sm" asChild>

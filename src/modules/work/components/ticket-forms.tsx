@@ -11,6 +11,7 @@ import type { ActionResult } from "@/platform/action";
 import { TICKET_KINDS, ticketKindLabel, type TicketKind } from "../ticket-schema";
 
 import { PeoplePicker, type Person } from "@/platform/ui/people-picker";
+import { ProjectOptions, type ProjectOption } from "@/modules/projects/components/project-options";
 
 export { PeoplePicker };
 
@@ -52,22 +53,35 @@ export function NewTicketButton({
   projects,
   projectId,
   milestones,
+  people,
+  canDelegate = false,
   label = "New ticket",
   size = "sm",
 }: {
   action: FormAction<{ id: string; status: string }>;
-  projects: { id: string; code: string; name: string }[];
+  /** `delegate`: the viewer may approve and assign tickets there, so they can pick people straight away. */
+  projects: (ProjectOption & { delegate: boolean })[];
   projectId?: string;
+  /** Who can be given the work. */
+  people?: Person[];
+  /** Same as `delegate`, for a fixed project. */
+  canDelegate?: boolean;
   /** Open milestones of the fixed project: the new ticket can count towards one. */
   milestones?: { id: string; title: string }[];
   label?: string;
   size?: "sm" | "md";
 }) {
   const router = useRouter();
+  const [chosen, setChosen] = useState("");
+  const delegate = Boolean(people?.length) && (projectId ? canDelegate : Boolean(projects.find((p) => p.id === chosen)?.delegate));
   return (
     <FormSheet
       title="New ticket"
-      description="A manager approves it and takes responsibility before work is assigned, unless a routing rule handles it."
+      description={
+        delegate
+          ? "Choose who does the work and it starts right away, with you responsible. Leave it empty to send it for approval."
+          : "A manager approves it and takes responsibility before work is assigned, unless a routing rule handles it."
+      }
       size="lg"
       trigger={
         <Button size={size}>
@@ -81,20 +95,21 @@ export function NewTicketButton({
       {projectId ? (
         <input type="hidden" name="projectId" value={projectId} />
       ) : (
-        <F name="projectId" label="Project">
-          <Select id="projectId" name="projectId" required defaultValue="">
+        <F name="projectId" label="Project or area">
+          <Select id="projectId" name="projectId" required value={chosen} onChange={(e) => setChosen(e.target.value)}>
             <option value="" disabled>
-              Choose a project
+              Choose where this belongs
             </option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.code} · {p.name}
-              </option>
-            ))}
+            <ProjectOptions projects={projects} />
           </Select>
         </F>
       )}
       <TicketFields />
+      {delegate && (
+        <F name="assigneeIds" label="Assign to" optional hint="They're told straight away. You get their replies and progress.">
+          <PeoplePicker people={people!} />
+        </F>
+      )}
       {milestones && milestones.length > 0 && (
         <F name="milestoneId" label="Milestone" optional hint="The goal this ticket counts towards">
           <Select id="milestoneId" name="milestoneId" defaultValue="">
@@ -252,7 +267,7 @@ export function RouteSheet({
 }: {
   action: FormAction<null>;
   values?: RouteValues;
-  projects: { id: string; code: string; name: string }[];
+  projects: ProjectOption[];
   owners: { id: string; name: string }[];
   people: { id: string; name: string }[];
   trigger: React.ReactNode;
@@ -262,14 +277,10 @@ export function RouteSheet({
   const [auto, setAuto] = useState(values?.autoApprove ?? false);
   return (
     <FormSheet title={title} description="New tickets that match go straight to this owner instead of waiting for any approver." trigger={trigger} action={action} submitLabel="Save rule">
-      <F name="projectId" label="Project">
+      <F name="projectId" label="Project or area">
         <Select id="projectId" name="projectId" defaultValue={values?.projectId ?? (globalAllowed ? "" : (projects[0]?.id ?? ""))}>
           {globalAllowed && <option value="">Every project (company default)</option>}
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.code} · {p.name}
-            </option>
-          ))}
+          <ProjectOptions projects={projects} />
         </Select>
       </F>
       <F name="kind" label="Ticket kind">

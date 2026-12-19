@@ -91,6 +91,8 @@ export function navFor(actor: Actor): NavSection[] {
       children: leaves(
         { label: "Running", href: "/manage/projects" },
         actor.access.memberProjectIds.size > 0 && { label: "My projects", href: "/manage/projects?view=mine" },
+        { label: "In-house products", href: "/manage/projects?kind=INTERNAL" },
+        { label: "Team areas", href: "/manage/projects?kind=TEAM" },
         { label: "Delivered", href: "/manage/projects?view=DELIVERED" },
         { label: "Closed", href: "/manage/projects?view=CLOSED" },
         { label: "All projects", href: "/manage/projects?view=all" },
@@ -106,6 +108,7 @@ export function navFor(actor: Actor): NavSection[] {
       children: leaves(
         { label: "For me", href: "/manage/tickets" },
         anywhere("tickets.approve") && { label: "Needs approval", href: "/manage/tickets?view=approvals", badgeKey: "approvals" },
+        { label: "Delegated by me", href: "/manage/tickets?view=delegated" },
         { label: "All open", href: "/manage/tickets?view=all" },
         { label: "Board", href: "/manage/tickets?layout=board&view=all" },
         { label: "Opened by me", href: "/manage/tickets?view=opened" },
