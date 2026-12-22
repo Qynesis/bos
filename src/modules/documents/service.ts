@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { db, type Tx } from "@/platform/db";
 import type { Actor } from "@/platform/auth/actor";
-import type { Permission } from "@/platform/authz/catalogue";
 import { audit } from "@/platform/audit";
 import { dispatchSoon, emit } from "@/platform/events/outbox";
 import { nextNumber } from "@/platform/numbering";
@@ -16,22 +15,21 @@ import { formatMoney, isCurrencyCode } from "@/platform/money";
 import type { Prisma, DocumentKind } from "@/generated/prisma/client";
 import { createClient } from "@/modules/clients/service";
 import { appendLedgerEntry, categoryIdByKey, receivedFor } from "@/modules/finance/ledger";
-import { documentModel, documentTotal, newId, parseModel, pricingTotals, termAmount, type DocumentModel, type DocumentModelInput } from "./model";
+import { documentModel, documentTotal, moneyBlock, newId, parseModel, pricingTotals, termAmount, type DocumentModel, type DocumentModelInput } from "./model";
 import { contactLine } from "./templates";
 import { fileName, type RenderContext } from "./resolve";
 import { loadAssets } from "./assets";
 import { renderPdf } from "./render/pdf";
 import { renderDocx } from "./render/docx";
+import { canEditDocument, canIssueDocument, canSeeDocument, createPermission } from "./access";
+
+export { canSeeDocument, createPermission };
 
 export const KIND_LABEL: Record<DocumentKind, string> = { QUOTATION: "Quotation", INVOICE: "Invoice", RECEIPT: "Money receipt" };
 const lower = (k: DocumentKind) => KIND_LABEL[k].toLowerCase();
 
-export function createPermission(kind: DocumentKind): Permission {
-  return kind === "QUOTATION" ? "documents.quote.create" : "documents.invoice.create";
-}
-
-function requireEdit(actor: Actor, doc: { kind: DocumentKind; projectId: string | null }) {
-  actor.require(createPermission(doc.kind), doc.projectId);
+function requireEdit(actor: Actor, doc: { kind: DocumentKind; projectId: string | null; createdById: string }) {
+  if (!canEditDocument(actor, doc)) actor.require(createPermission(doc.kind), doc.projectId);
 }
 
 // ───────── internal pricing layer ─────────
@@ -98,12 +96,16 @@ export async function createDocument(actor: Actor, raw: z.input<typeof newDocume
     ? await db.project.findUnique({ where: { id: input.projectId }, include: { requirements: { orderBy: { sortOrder: "asc" }, select: { title: true } } } })
     : null;
   if (input.projectId && !project) throw new NotFoundError("Project");
-  actor.require(createPermission(input.kind), project?.id ?? null);
+  // Without full invoice access, an invoice is only for a client typed in here: no existing client or project.
+  const own = !actor.can(createPermission(input.kind), project?.id ?? null) && input.kind === "INVOICE" && actor.can("documents.invoice.create_own");
+  if (own && (project || input.clientId)) throw new ForbiddenError("You can make invoices for new clients only. Ask a CEO to invoice an existing client or project.");
+  if (own && !input.newClient) throw new AppError("Enter the client's name.", "INVALID", { newClientName: "Enter the client's name." });
+  if (!own) actor.require(createPermission(input.kind), project?.id ?? null);
   if (project && project.kind !== "CLIENT") throw new AppError(NO_CLIENT, "CONFLICT");
 
   let clientId = project?.clientId ?? input.clientId ?? null;
   if (!clientId && input.newClient) {
-    const c = await createClient(actor, { kind: input.newClient.kind, name: input.newClient.name, phone: input.newClient.phone || undefined, email: input.newClient.email || undefined });
+    const c = await createClient(actor, { kind: input.newClient.kind, name: input.newClient.name, phone: input.newClient.phone || undefined, email: input.newClient.email || undefined }, { forOwnInvoice: own });
     clientId = c.id;
   }
   const client = clientId ? await db.client.findUnique({ where: { id: clientId }, select: { id: true, name: true } }) : null;
@@ -251,6 +253,11 @@ export async function saveDocument(actor: Actor, id: string, raw: z.input<typeof
     data.currency = model.currency;
   }
   if (input.title) data.title = input.title;
+  // Own invoices stay with the client they were started for and outside projects.
+  const linksLocked = !actor.can(createPermission(doc.kind), doc.projectId);
+  if (linksLocked && ((input.clientId !== undefined && input.clientId !== doc.clientId) || (input.projectId !== undefined && input.projectId !== doc.projectId))) {
+    throw new ForbiddenError("Only a CEO can link this invoice to another client or a project.");
+  }
   if (input.internal !== undefined) {
     if (!actor.can("projects.financials.view", doc.projectId)) throw new ForbiddenError();
     data.internal = internalData.parse(input.internal) as Prisma.InputJsonValue;
@@ -313,7 +320,7 @@ async function freezeSignatures(tx: Tx, actor: Actor, m: DocumentModel, docId: s
 
 function checkReady(kind: DocumentKind, m: DocumentModel) {
   if (!m.clientName.trim()) throw new AppError(`Add who the ${lower(kind)} is for before issuing it.`, "INVALID");
-  if (kind !== "QUOTATION" || m.blocks.some((b) => b.type === "pricing" && !b.hidden)) {
+  if (kind !== "QUOTATION" || moneyBlock(m)) {
     if (documentTotal(m) <= 0) throw new AppError(`The total is zero. Add prices before issuing the ${lower(kind)}.`, "INVALID");
   }
 }
@@ -323,8 +330,10 @@ export async function issueDocument(actor: Actor, id: string): Promise<{ number:
     await tx.$queryRaw`SELECT id FROM documents WHERE id = ${id}::uuid FOR UPDATE`;
     const doc = await tx.document.findUnique({ where: { id }, include: { issues: { orderBy: { revision: "desc" }, take: 1 } } });
     if (!doc) throw new NotFoundError("Document");
-    actor.require("documents.issue", doc.projectId);
-    requireEdit(actor, doc);
+    if (!canIssueDocument(actor, doc)) {
+      actor.require("documents.issue", doc.projectId);
+      requireEdit(actor, doc);
+    }
     if (doc.status === "VOID") throw new AppError("This document is void. Duplicate it to issue a new one.", "CONFLICT");
     if (doc.status === "ACCEPTED") throw new AppError("This quotation was already accepted.", "CONFLICT");
     const m = parseModel(doc.model);
@@ -432,13 +441,14 @@ export async function createInvoiceFromQuote(actor: Actor, quoteId: string, raw:
   model.projectName = qm.projectName;
   model.currency = qm.currency;
   model.currencyDisplay = qm.currencyDisplay;
-  const pricing = model.blocks.find((b) => b.type === "pricing");
+  const pricing = moneyBlock(model) ?? model.blocks.find((b) => b.type === "pricing");
   if (!pricing || pricing.type !== "pricing") throw new AppError("The invoice template has no pricing table. Add one in Settings.", "CONFLICT");
+  pricing.showAmount = true;
   const ref = `as per quotation ${quote.number}`;
   let titleBit: string;
   if (input.term === "full") {
-    const qp = qm.blocks.find((b) => b.type === "pricing" && !b.hidden);
-    if (qp?.type === "pricing") {
+    const qp = moneyBlock(qm);
+    if (qp) {
       pricing.items = qp.items.map((i) => ({ ...i, id: newId("i") }));
       pricing.columns = qp.columns;
       pricing.showQty = qp.showQty;
@@ -547,10 +557,11 @@ export async function createReceiptForPayment(actor: Actor, entryId: string): Pr
   model.currency = e.currency;
   model.currencyDisplay = im.currencyDisplay;
   model.date = e.occurredOn.toISOString().slice(0, 10);
-  const pricing = model.blocks.find((b) => b.type === "pricing");
+  const pricing = moneyBlock(model) ?? model.blocks.find((b) => b.type === "pricing");
   if (pricing?.type === "pricing") {
     pricing.items = [{ id: newId("i"), description: `Payment against invoice ${inv.number}`, qty: 1, unit: "", unitPrice: Number(e.amountMinor), cells: {} }];
     pricing.columns = [];
+    pricing.showAmount = true;
   }
   const method = model.blocks.find((b) => b.type === "richText");
   if (method?.type === "richText") method.text = `Payment method: **${e.method ?? "Other"}**${e.reference ? `  ·  Reference: ${e.reference}` : ""}`;
@@ -633,10 +644,6 @@ export async function renderWorking(doc: { kind: DocumentKind; number: string | 
   return { bytes, filename: fileName(doc.kind, ctx, model, format) };
 }
 
-export function canSeeDocument(actor: Actor, doc: { projectId: string | null }) {
-  return actor.can("documents.view", doc.projectId);
-}
-
 // ───────── sharing ─────────
 
 export async function createShareLink(actor: Actor, documentId: string, days = 30) {
@@ -644,7 +651,7 @@ export async function createShareLink(actor: Actor, documentId: string, days = 3
   if (!issue) throw new AppError("Issue the document before sharing it.", "CONFLICT");
   const doc = await db.document.findUnique({ where: { id: documentId }, include: { client: { select: { name: true, phone: true, whatsapp: true, email: true } } } });
   if (!doc) throw new NotFoundError("Document");
-  actor.require("documents.view", doc.projectId);
+  if (!canSeeDocument(actor, doc)) actor.require("documents.view", doc.projectId);
   if (doc.status === "VOID") throw new AppError("This document is void and can't be shared.", "CONFLICT");
   const { token, hash } = newToken(32);
   const d = Math.min(Math.max(days, 1), 365);
@@ -662,7 +669,7 @@ export async function createShareLink(actor: Actor, documentId: string, days = 3
 export async function revokeShareLink(actor: Actor, linkId: string) {
   const link = await db.shareLink.findUnique({ where: { id: linkId }, include: { issue: { include: { document: true } } } });
   if (!link) throw new NotFoundError("Link");
-  actor.require(createPermission(link.issue.document.kind), link.issue.document.projectId);
+  requireEdit(actor, link.issue.document);
   if (link.revokedAt) return;
   await db.$transaction(async (tx) => {
     await tx.shareLink.update({ where: { id: linkId }, data: { revokedAt: new Date() } });
@@ -707,8 +714,8 @@ export async function openShareLink(token: string, { count }: { count: boolean }
 // ───────── helpers for pages ─────────
 
 export function pricingSummary(m: DocumentModel) {
-  const p = m.blocks.find((b) => b.type === "pricing" && !b.hidden);
-  return p?.type === "pricing" ? pricingTotals(p) : null;
+  const p = moneyBlock(m);
+  return p ? pricingTotals(p) : null;
 }
 
 export type { DocumentModelInput };

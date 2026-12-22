@@ -70,6 +70,11 @@ export const PERMISSION_GROUPS = [
       { key: "documents.view", label: "See quotations and invoices", projectScoped: true },
       { key: "documents.quote.create", label: "Create and edit quotations", projectScoped: true },
       { key: "documents.invoice.create", label: "Create and edit invoices and receipts", projectScoped: true },
+      {
+        key: "documents.invoice.create_own",
+        label: "Make invoices for new clients",
+        description: "Only for a client typed in while starting the invoice. Sees, issues and edits only the invoices they started.",
+      },
       { key: "documents.issue", label: "Issue documents (assigns the number)", projectScoped: true },
       { key: "documents.void", label: "Void issued documents", sensitive: true },
       { key: "documents.template.manage", label: "Edit document templates and brand assets" },
@@ -165,7 +170,7 @@ export const CEO_ONLY: readonly Permission[] = [
   "audit.view",
 ];
 
-const STAFF_BASE: Permission[] = ["employees.view", "reports.daily.submit", "messages.use", "documents.signature.use_own"];
+const STAFF_BASE: Permission[] = ["employees.view", "reports.daily.submit", "messages.use", "documents.signature.use_own", "documents.invoice.create_own"];
 
 /**
  * Seeded roles; changes are audited.

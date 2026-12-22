@@ -75,4 +75,24 @@ describe("pricing table columns", () => {
     const text = [...xml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map((x) => x[1]).join(" ");
     for (const s of ["Key work", "Days", "Phase 1 work", `${days} days`]) expect(text).toContain(s);
   });
+
+  it("leaves the Amount column out of a timeline; the money comes from the table that has it", async () => {
+    const { m, p } = withColumns();
+    expect(p.showAmount).toBe(true);
+    const before = documentTotal(parseModel(shoeStoreQuotation(null)));
+    const days = p.items.reduce((a, _, i) => a + (i + 1) * 5, 0);
+    const timeline: Pricing = { ...structuredClone(p), id: "timeline", showAmount: false };
+    m.blocks.splice(m.blocks.indexOf(p), 0, timeline);
+    expect(documentTotal(m)).toBe(before);
+
+    m.blocks = m.blocks.filter((b) => b !== p);
+    expect(documentTotal(m)).toBe(0);
+    const pdf = await pdfText(await renderPdf(m, ctx, assets));
+    for (const s of ["Key work", "Days", "Phase 1 work", `${days} days`]) expect(pdf).toContain(s);
+    expect(pdf).not.toContain("Amount (");
+    const xml = unzip(await renderDocx(m, ctx, assets), "word/document.xml");
+    const text = [...xml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map((x) => x[1]).join(" ");
+    expect(text).toContain(`${days} days`);
+    expect(text).not.toContain("Amount (");
+  });
 });

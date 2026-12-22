@@ -291,9 +291,12 @@ export function RecordPanel({
   onShare,
   onPayment,
   receiptAction,
+  canOpenClient = true,
 }: {
   doc: StudioDocument;
   perms: StudioPerms;
+  /** The client record opens only for people who can see clients. */
+  canOpenClient?: boolean;
   onShare: () => void;
   onPayment: () => void;
   receiptAction: (entryId: string) => Promise<ActionResult<{ id: string }>>;
@@ -304,7 +307,7 @@ export function RecordPanel({
   const kindName = (k: string) => (k === "INVOICE" ? "Invoice" : k === "RECEIPT" ? "Receipt" : "Quotation");
   return (
     <div className="space-y-6 p-4 md:p-5">
-      {doc.kind === "INVOICE" && doc.status !== "DRAFT" && (
+      {doc.kind === "INVOICE" && doc.status !== "DRAFT" && doc.showsPayments && (
         <section className="rounded-group border border-separator bg-surface p-4">
           <div className="grid grid-cols-3 gap-3 text-center">
             <div>
@@ -446,11 +449,11 @@ export function RecordPanel({
         </section>
       )}
 
-      {(doc.client || doc.project) && (
+      {((doc.client && canOpenClient) || doc.project) && (
         <section>
           <h3 className="px-1 pb-2 text-subhead font-semibold text-fg-2">Linked records</h3>
           <ul className="inset-rows rounded-group border border-separator bg-surface">
-            {doc.client && (
+            {doc.client && canOpenClient && (
               <li>
                 <a href={`/manage/clients/${doc.client.id}`} className="block px-4 py-2.5 text-body hover:bg-hover">
                   Client: {doc.client.name}

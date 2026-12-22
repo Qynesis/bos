@@ -141,6 +141,14 @@ function TableBlockView({ s, b }: { s: S; b: Extract<Block, { type: "table" }> }
 function PricingView({ s, b }: { s: S; b: Extract<Block, { type: "pricing" }> }) {
   const t = pricingTotals(b);
   const L = b.labels;
+  if (!b.showAmount) {
+    // No money in this table (a timeline): item, scope and the extra columns; a Total row only for added-up columns.
+    const sums = pricingColumnTotals(b);
+    const plainCols: Col[] = [{ label: s.r(L.item), width: 1, align: "left", fixed: 48 }, { label: s.r(L.description), width: 6, align: "left" }, ...b.columns.map((c) => ({ label: s.r(c.label), width: c.width, align: c.align }))];
+    const plainRows: Cell[][] = b.items.map((it, i) => [{ text: String(i + 1) }, { text: s.r(it.description) }, ...b.columns.map((c) => ({ text: s.r(it.cells[c.id] ?? "") }))]);
+    const plainTotal = sums.some(Boolean) ? [{ text: "" }, { text: s.r(L.total) }, ...sums.map((text) => ({ text }))] : null;
+    return <Grid s={s} cols={plainCols} rows={plainRows} total={plainTotal} />;
+  }
   const cols: Col[] = [
     { label: s.r(L.item), width: 1, align: "left", fixed: 48 },
     { label: s.r(L.description), width: 6, align: "left" },

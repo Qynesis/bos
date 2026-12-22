@@ -19,6 +19,7 @@ export function clientSafeStudio(d: StudioDocument): StudioDocument {
     shareLinks: [],
     payments: [],
     receivedMinor: 0,
+    showsPayments: false,
     voidReason: null,
     internal: null,
   };

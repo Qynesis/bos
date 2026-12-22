@@ -5,6 +5,7 @@ import { audit } from "@/platform/audit";
 import { parseModel } from "@/modules/documents/model";
 import { issueDocx, issuePdf, renderWorking } from "@/modules/documents/service";
 import { fileResponse } from "@/modules/documents/http";
+import { canSeeDocument } from "@/modules/documents/access";
 
 export const dynamic = "force-dynamic";
 
@@ -18,8 +19,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const { id } = await params;
   const sp = req.nextUrl.searchParams;
   const format = sp.get("format") === "docx" ? "docx" : "pdf";
-  const doc = await db.document.findUnique({ where: { id }, select: { id: true, kind: true, number: true, revision: true, projectId: true, model: true } });
-  if (!doc || !actor.can("documents.view", doc.projectId)) return NextResponse.json({ error: "Not found." }, { status: 404 });
+  const doc = await db.document.findUnique({ where: { id }, select: { id: true, kind: true, number: true, revision: true, projectId: true, createdById: true, model: true } });
+  if (!doc || !canSeeDocument(actor, doc)) return NextResponse.json({ error: "Not found." }, { status: 404 });
 
   const rev = Number(sp.get("rev")) || undefined;
   const issue = sp.get("draft") ? null : await db.documentIssue.findFirst({ where: { documentId: id, ...(rev ? { revision: rev } : {}) }, orderBy: { revision: "desc" }, select: { id: true, number: true, revision: true } });

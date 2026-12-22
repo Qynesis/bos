@@ -10,7 +10,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/platf
 import { ImageUploadSheet } from "@/platform/ui/image-upload";
 import { useRunAction } from "./use-run";
 
-const SIG_HELP = "Sign on plain white paper with a dark pen and take a sharp photo, or sign on a tablet. The white background is removed so the signature sits on the line.";
+const SIG_HELP = "Draw it with a mouse, finger or pen, or upload a sharp photo of it signed on plain white paper (the white background is removed).";
 
 export function AddSignatoryButton({ people, action }: { people: { id: string; name: string; code: string; title: string }[]; action: FormAction<{ id: string }> }) {
   const [who, setWho] = useState("");

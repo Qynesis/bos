@@ -114,7 +114,13 @@ export function Studio({
   ...actions
 }: {
   doc: StudioDocument;
-  opts: StudioOpts & { clients: { id: string; name: string; code: string }[]; projects: { id: string; name: string; code: string; clientId: string | null }[] };
+  opts: StudioOpts & {
+    clients: { id: string; name: string; code: string }[];
+    projects: { id: string; name: string; code: string; clientId: string | null }[];
+    /** May link the document to client and project records (off when making own invoices for new clients). */
+    canLink?: boolean;
+    canSeeClients?: boolean;
+  };
   perms: StudioPerms;
   previewUrl: string;
   backHref: string;
@@ -261,7 +267,7 @@ export function Studio({
 
   const editor = (
     <fieldset disabled={locked} className="min-w-0 space-y-3 p-4 md:p-5">
-      <DetailsCard model={model} set={set} doc={doc} opts={opts} clientId={clientId} projectId={projectId} clientMode={clientMode}
+      <DetailsCard model={model} set={set} doc={doc} opts={opts} clientId={clientId} projectId={projectId} clientMode={clientMode || opts.canLink === false}
         onClient={(id, name) => {
           setClientId(id);
           const next = { ...model, clientName: name ?? model.clientName };
@@ -340,7 +346,7 @@ export function Studio({
       <header className="material z-20 flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-separator px-3 py-2 md:px-5">
         <Link href={backHref} className="-ml-1 flex items-center rounded-full py-1.5 pl-0.5 pr-2 text-body text-accent hover:bg-accent-soft" aria-label="Back to the list">
           <ChevronLeft className="size-5" />
-          <span className="hidden xl:inline">{clientMode ? "Back" : "Quotes & invoices"}</span>
+          <span className="hidden xl:inline">{clientMode ? "Back" : opts.canLink === false ? "My invoices" : "Quotes & invoices"}</span>
         </Link>
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <span className="hidden shrink-0 text-fg-2 sm:inline">{doc.kind === "QUOTATION" ? <FileText className="size-5" /> : doc.kind === "INVOICE" ? <ReceiptText className="size-5" /> : <FileCheck2 className="size-5" />}</span>
@@ -524,13 +530,13 @@ export function Studio({
               options={[
                 { value: "edit", label: "Edit" },
                 ...(!wide ? [{ value: "preview" as const, label: "Preview" }] : []),
-                ...(!clientMode ? [{ value: "record" as const, label: doc.kind === "INVOICE" ? "Payments & history" : "History" }] : []),
+                ...(!clientMode ? [{ value: "record" as const, label: doc.kind === "INVOICE" && doc.showsPayments ? "Payments & history" : "History" }] : []),
               ]}
             />
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin bg-grouped">
             {pane === "record" && !clientMode ? (
-              <RecordPanel doc={doc} perms={perms} onShare={() => setSheet("share")} onPayment={() => setSheet("payment")} receiptAction={actions.receiptAction} revokeAction={actions.revokeAction} />
+              <RecordPanel doc={doc} perms={perms} canOpenClient={opts.canSeeClients !== false} onShare={() => setSheet("share")} onPayment={() => setSheet("payment")} receiptAction={actions.receiptAction} revokeAction={actions.revokeAction} />
             ) : pane === "preview" && !wide ? (
               preview
             ) : (

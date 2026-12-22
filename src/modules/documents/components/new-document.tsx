@@ -21,6 +21,7 @@ export function NewDocumentButton({
   label,
   size = "sm",
   variant,
+  newClientOnly = false,
 }: {
   kind: Kind;
   action: FormAction<{ id: string }>;
@@ -32,9 +33,11 @@ export function NewDocumentButton({
   label?: string;
   size?: ButtonProps["size"];
   variant?: ButtonProps["variant"];
+  /** Only a client typed in here: no existing clients or projects (people without full invoice access). */
+  newClientOnly?: boolean;
 }) {
   const router = useRouter();
-  const [mode, setMode] = useState<"existing" | "new">(clients.length || clientId ? "existing" : "new");
+  const [mode, setMode] = useState<"existing" | "new">(!newClientOnly && (clients.length || clientId) ? "existing" : "new");
   const [client, setClient] = useState(clientId ?? "");
   const [project, setProject] = useState(projectId ?? "");
   const kindTemplates = templates.filter((t) => t.kind === kind);
@@ -44,7 +47,13 @@ export function NewDocumentButton({
   return (
     <FormSheet
       title={`New ${LABEL[kind]}`}
-      description={kind === "QUOTATION" ? "Pick the client; the studio opens with the standard quotation ready to fill in." : undefined}
+      description={
+        kind === "QUOTATION"
+          ? "Pick the client; the studio opens with the standard quotation ready to fill in."
+          : newClientOnly
+            ? "For a new client. Existing clients and projects are invoiced by a CEO."
+            : undefined
+      }
       submitLabel="Open in studio"
       action={action}
       onSuccess={(d) => router.push(`/manage/documents/${d.id}`)}
@@ -64,15 +73,17 @@ export function NewDocumentButton({
         </>
       ) : (
         <>
-          <Segmented
-            aria-label="Client"
-            value={mode}
-            onChange={setMode}
-            options={[
-              { value: "existing", label: "Existing client" },
-              { value: "new", label: "New client" },
-            ]}
-          />
+          {!newClientOnly && (
+            <Segmented
+              aria-label="Client"
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: "existing", label: "Existing client" },
+                { value: "new", label: "New client" },
+              ]}
+            />
+          )}
           {mode === "existing" ? (
             <F name="clientId" label="Client" htmlFor="nd-client">
               <Select

@@ -132,8 +132,9 @@ export async function createIntakeLink(actor: Actor, opts: { clientId?: string |
   return { url: appUrl(`/p/onboard/${token}`), phone: client?.whatsapp ?? client?.phone ?? null, name: client?.name ?? null, days };
 }
 
-export async function createClient(actor: Actor, raw: Record<string, unknown>) {
-  actor.require("clients.create");
+/** `forOwnInvoice`: someone starting an invoice for a new client (documents.invoice.create_own) adds the client with it. */
+export async function createClient(actor: Actor, raw: Record<string, unknown>, opts: { forOwnInvoice?: boolean } = {}) {
+  if (!opts.forOwnInvoice) actor.require("clients.create");
   const input = clientInput.parse(raw);
   return db.$transaction(async (tx) => {
     const code = await nextNumber(tx, "CLIENT");

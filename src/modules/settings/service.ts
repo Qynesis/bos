@@ -10,6 +10,7 @@ import { DEFAULT_SEQUENCES, type SequenceKey } from "@/platform/numbering";
 import type { Prisma, AssetKind } from "@/generated/prisma/client";
 import { parseModel, type DocumentModel } from "@/modules/documents/model";
 import { canSeeDocument, CLIENT_SIGNATURE_PREFIX, createDocument, createPermission, deleteDraft, KIND_LABEL } from "@/modules/documents/service";
+import { canEditDocument } from "@/modules/documents/access";
 import { companyInput, newSignatoryInput, previewNumber, saveAsTemplateInput, sequenceInput, signatoryInput, templateNameInput, assetNameInput, assetKinds } from "./schema";
 import { inspectImage } from "./image";
 
@@ -204,9 +205,9 @@ export async function setOwnSignature(actor: Actor, bytes: Uint8Array) {
 
 /** A signature the client gave us (scan or photo), placed on one document. Anyone who may edit the document. */
 export async function uploadClientSignature(actor: Actor, documentId: string, bytes: Uint8Array) {
-  const doc = await db.document.findUnique({ where: { id: documentId }, select: { id: true, kind: true, projectId: true, title: true, status: true } });
+  const doc = await db.document.findUnique({ where: { id: documentId }, select: { id: true, kind: true, projectId: true, createdById: true, title: true, status: true } });
   if (!doc || !canSeeDocument(actor, doc)) throw new NotFoundError("Document");
-  actor.require(createPermission(doc.kind), doc.projectId);
+  if (!canEditDocument(actor, doc)) actor.require(createPermission(doc.kind), doc.projectId);
   if (doc.status === "VOID") throw new AppError("This document is void.", "CONFLICT");
   return db.$transaction(
     async (tx) => {

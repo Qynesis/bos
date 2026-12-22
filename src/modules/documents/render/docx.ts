@@ -122,6 +122,14 @@ function block(c: Ctx, b: Block): (Paragraph | Table)[] {
     case "pricing": {
       const T = pricingTotals(b);
       const L = b.labels;
+      if (!b.showAmount) {
+        // No money in this table (a timeline): item, scope and the extra columns; a Total row only for added-up columns.
+        const sums = pricingColumnTotals(b);
+        const plainCols: Col[] = [{ label: c.r(L.item), width: 0.75, align: "left" }, { label: c.r(L.description), width: 5, align: "left" }, ...b.columns.map((x) => ({ label: c.r(x.label), width: (x.width * 5) / 6, align: x.align }))];
+        const plainRows = b.items.map((it, i) => [{ text: String(i + 1) }, { text: c.r(it.description) }, ...b.columns.map((x) => ({ text: c.r(it.cells[x.id] ?? "") }))]);
+        const plainTotal = sums.some(Boolean) ? [{ text: "" }, { text: c.r(L.total) }, ...sums.map((text) => ({ text }))] : null;
+        return [...heading(c, b), grid(c, plainCols, plainRows, plainTotal)];
+      }
       const cols: Col[] = [
         { label: c.r(L.item), width: 0.75, align: "left" },
         { label: c.r(L.description), width: 5, align: "left" },

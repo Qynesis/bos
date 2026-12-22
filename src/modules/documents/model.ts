@@ -81,6 +81,8 @@ export const pricingBlock = z.object({
     })
     .default({ item: "Item", description: "Scope", qty: "Qty", unitPrice: "Rate", amount: "Amount ({currency})", subtotal: "Subtotal", total: "Total" }),
   showQty: z.boolean().default(false),
+  /** Off for a table without money, e.g. a timeline of phases and days: no amount, rate or money totals. */
+  showAmount: z.boolean().default(true),
   columns: z.array(pricingColumn).max(4).default([]),
   items: z.array(pricingItem).max(200),
   discount: z.object({ type: z.enum(["percent", "fixed"]), value: z.number().min(0), label: z.string().max(60).default("Discount") }).nullable().default(null),
@@ -249,9 +251,14 @@ export function pricingTotals(b: z.infer<typeof pricingBlock>): PricingTotals {
   return { lines, subtotal, discount, tax, total, adjustments, balance: total + adjustments };
 }
 
-/** The document's headline amount: the first visible pricing block's total. */
+/** The pricing block that carries the money: the first visible one with its Amount column on. */
+export function moneyBlock(m: DocumentModel): z.infer<typeof pricingBlock> | undefined {
+  return m.blocks.find((b): b is z.infer<typeof pricingBlock> => b.type === "pricing" && !b.hidden && b.showAmount);
+}
+
+/** The document's headline amount: the money block's total. */
 export function documentTotal(m: DocumentModel): number {
-  const p = m.blocks.find((b): b is z.infer<typeof pricingBlock> => b.type === "pricing" && !b.hidden);
+  const p = moneyBlock(m);
   return p ? pricingTotals(p).total : 0;
 }
 

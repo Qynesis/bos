@@ -256,6 +256,7 @@ export function PricingEditor({ b, set, m, internal, setInternal }: { b: B<"pric
                 ))}
               </div>
             )}
+            {b.showAmount && (
             <div className="mt-2 flex flex-wrap items-end gap-2 pl-7">
               {b.showQty && (
                 <>
@@ -283,6 +284,7 @@ export function PricingEditor({ b, set, m, internal, setInternal }: { b: B<"pric
                 </label>
               )}
             </div>
+            )}
           </div>
         ))}
         <AddButton onClick={() => set({ ...b, items: [...b.items, { id: newId("i"), description: "", qty: 1, unit: "", unitPrice: 0, cells: {} }] })}>Add item</AddButton>
@@ -291,15 +293,16 @@ export function PricingEditor({ b, set, m, internal, setInternal }: { b: B<"pric
       <div className="rounded-[10px] border border-dashed border-separator px-3 py-2.5">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <div className="min-w-0">
-            <p className="text-subhead font-semibold">More columns</p>
-            <p className="text-footnote text-fg-2">Between “{b.labels.description}” and the amount, like Days or Key work.</p>
+            <p className="text-subhead font-semibold">Columns</p>
+            <p className="text-footnote text-fg-2">
+              {b.showAmount ? `Add columns between “${b.labels.description}” and the amount, like Days or Key work.` : `Add columns after “${b.labels.description}”, like Days or Key work.`}
+            </p>
           </div>
-          {b.columns.length < 4 && (
-            <div className="flex flex-wrap">
-              {!b.columns.some((c) => c.sum) && <AddButton onClick={() => addColumn({ label: "Days", width: 1.2, align: "center", sum: true, suffix: " days" })}>Days</AddButton>}
-              <AddButton onClick={() => addColumn({ label: "Column", width: 3, align: "left", sum: false, suffix: "" })}>Column</AddButton>
-            </div>
-          )}
+          <div className="flex flex-wrap">
+            {b.columns.length < 4 && !b.columns.some((c) => c.sum) && <AddButton onClick={() => addColumn({ label: "Days", width: 1.2, align: "center", sum: true, suffix: " days" })}>Days</AddButton>}
+            {b.columns.length < 4 && <AddButton onClick={() => addColumn({ label: "Column", width: 3, align: "left", sum: false, suffix: "" })}>Column</AddButton>}
+            {!b.showAmount && <AddButton onClick={() => set({ ...b, showAmount: true })}>Amount</AddButton>}
+          </div>
         </div>
         {b.columns.map((c, ci) => (
           <div key={c.id} className="mt-2.5 flex flex-wrap items-end gap-2 border-t border-separator pt-2.5">
@@ -328,9 +331,21 @@ export function PricingEditor({ b, set, m, internal, setInternal }: { b: B<"pric
             </div>
           </div>
         ))}
+        {b.showAmount && (
+          <div className="mt-2.5 flex items-center gap-2 border-t border-separator pt-2.5">
+            <div className="min-w-0 flex-1">
+              <p className="text-body font-medium">Amount</p>
+              <p className="text-footnote text-fg-2">Money for each line and the total. Remove it for a table without money, like a timeline.</p>
+            </div>
+            <button type="button" className={cn(iconBtn, "hover:text-danger")} onClick={() => set({ ...b, showAmount: false })} aria-label="Remove the Amount column">
+              <Trash2 className="size-3.5" />
+            </button>
+          </div>
+        )}
         {b.columns.some((c) => c.sum) && <p className="mt-2 text-footnote text-fg-3">Put {"{sum}"} in the section heading to show it there too, e.g. “Timeline ({"{sum}"} days)”.</p>}
       </div>
 
+      {b.showAmount && (
       <div className="rounded-[10px] bg-grouped px-3 py-2.5 text-subhead">
         {(b.discount || b.tax) && (
           <p className="flex justify-between">
@@ -378,10 +393,13 @@ export function PricingEditor({ b, set, m, internal, setInternal }: { b: B<"pric
           </div>
         )}
       </div>
+      )}
 
       <details className="rounded-[10px] bg-grouped px-3 py-2">
-        <summary className="cursor-pointer text-subhead font-semibold text-fg-2">Quantities, discount, VAT, adjustments</summary>
+        <summary className="cursor-pointer text-subhead font-semibold text-fg-2">{b.showAmount ? "Quantities, discount, VAT, adjustments" : "Column names"}</summary>
         <div className="mt-2 space-y-2">
+          {b.showAmount && (
+          <>
           <Toggle checked={b.showQty} onChange={(showQty) => set({ ...b, showQty })} label="Show quantity and rate columns" />
           <Toggle checked={Boolean(b.discount)} onChange={(on) => set({ ...b, discount: on ? { type: "percent", value: 10, label: "Discount" } : null })} label="Discount" />
           {b.discount && (
@@ -426,8 +444,10 @@ export function PricingEditor({ b, set, m, internal, setInternal }: { b: B<"pric
               </label>
             )}
           </div>
+          </>
+          )}
           <div className="grid grid-cols-2 gap-2">
-            {(["item", "description", "amount", "total"] as const).map((k) => (
+            {(b.showAmount ? (["item", "description", "amount", "total"] as const) : (["item", "description", "total"] as const)).map((k) => (
               <label key={k} className="block">
                 <Label as="span">{{ item: "First column", description: "Description column", amount: "Amount column", total: "Total row" }[k]}</Label>
                 <TextIn value={b.labels[k]} onChange={(v) => set({ ...b, labels: { ...b.labels, [k]: v } })} />
@@ -634,6 +654,7 @@ export function newBlock(type: Block["type"]): Block {
         type,
         title: "Pricing",
         hidden: false,
+        showAmount: true,
         showQty: false,
         columns: [],
         items: [{ id: newId("i"), description: "", qty: 1, unit: "", unitPrice: 0, cells: {} }],

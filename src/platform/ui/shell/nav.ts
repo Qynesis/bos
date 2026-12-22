@@ -50,6 +50,8 @@ export function navFor(actor: Actor): NavSection[] {
   );
 
   const docsAny = anywhere("documents.view") || anywhere("documents.quote.create") || anywhere("documents.invoice.create");
+  // Everyone else makes invoices for new clients and sees only their own (documents.invoice.create_own).
+  const ownInvoices = !docsAny && can("documents.invoice.create_own");
   const sales = modules(
     can("clients.view") && {
       key: "clients",
@@ -142,6 +144,13 @@ export function navFor(actor: Actor): NavSection[] {
   );
 
   const finance = modules(
+    ownInvoices && {
+      key: "billing",
+      label: "My invoices",
+      icon: "invoices",
+      href: "/manage/documents?tab=invoices",
+      paths: ["/manage/documents"],
+    },
     docsAny && {
       key: "billing",
       label: "Invoices & receipts",

@@ -42,7 +42,7 @@ export function EmailPreferencesForm({ types, action }: { types: { key: string; 
   );
 }
 
-const HELP = "Sign on plain white paper with a dark pen and take a sharp photo, or sign on a tablet. The white background is removed so the signature sits on the line.";
+const HELP = "Draw it with a mouse, finger or pen, or upload a sharp photo of it signed on plain white paper (the white background is removed).";
 
 export function OwnSignature({
   signatory,

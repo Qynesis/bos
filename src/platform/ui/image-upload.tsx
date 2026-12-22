@@ -4,6 +4,8 @@ import { ImageUp } from "lucide-react";
 import type { ActionResult } from "@/platform/action";
 import { FormSheet } from "./form";
 import { cn } from "./cn";
+import { Segmented } from "./segmented";
+import { SignaturePad, type SignaturePadHandle } from "./signature-pad";
 
 export type ImageMode = "signature" | "logo" | "image";
 
@@ -91,7 +93,7 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
 
 /**
  * Upload sheet for logos, document images and signatures. Extra form fields (name, kind…) go in `children`; the
- * processed file is sent as "file".
+ * processed file is sent as "file". Signatures can also be drawn with a mouse, finger or pen (the default).
  */
 export function ImageUploadSheet<T>({
   mode,
@@ -126,6 +128,9 @@ export function ImageUploadSheet<T>({
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const [own, setOwn] = useState(false);
   const isOpen = open ?? own;
+  const [source, setSource] = useState<"draw" | "upload">(mode === "signature" ? "draw" : "upload");
+  const pad = useRef<SignaturePadHandle>(null);
+  const drawing = mode === "signature" && source === "draw";
 
   function render(s: Source | null, o = { removeBg, threshold, trim }) {
     if (!s) {
@@ -167,6 +172,7 @@ export function ImageUploadSheet<T>({
       setPreview(null);
       setError(null);
       canvas.current = null;
+      setSource(mode === "signature" ? "draw" : "upload");
     }
     (onOpenChange ?? setOwn)(o);
   }
@@ -181,15 +187,40 @@ export function ImageUploadSheet<T>({
       submitLabel={submitLabel}
       onSuccess={onSuccess}
       action={async (fd) => {
-        const c = canvas.current;
+        let c = canvas.current;
+        let name = src?.name;
+        if (drawing) {
+          const drawn = pad.current?.canvas();
+          if (!drawn) return { ok: false, error: "Sign in the box first." };
+          // Trimmed to the ink, so the signature sits on the document's line at the size chosen there.
+          c = processImage(await createImageBitmap(drawn), mode, { removeBg: false, threshold, trim: true });
+          name = "Signature";
+        }
         if (!c) return { ok: false, error: "Choose an image first." };
         const enc = await encode(c, removeBg || mode === "signature");
         if (!enc) return { ok: false, error: "The image is still over 3.5 MB after resizing. Use a smaller or simpler image." };
-        fd.set("file", new File([enc.blob], `${src?.name || "image"}.${enc.ext}`, { type: enc.blob.type }));
-        if (!fd.get("name") && src?.name) fd.set("name", src.name);
+        fd.set("file", new File([enc.blob], `${name || "image"}.${enc.ext}`, { type: enc.blob.type }));
+        if (!fd.get("name") && name) fd.set("name", name);
         return action(fd);
       }}
     >
+      {mode === "signature" && (
+        <Segmented
+          aria-label="How to add the signature"
+          value={source}
+          onChange={(v) => {
+            setSource(v);
+            setError(null);
+          }}
+          options={[
+            { value: "draw", label: "Draw" },
+            { value: "upload", label: "Upload a photo" },
+          ]}
+        />
+      )}
+      {drawing && <SignaturePad ref={pad} onChange={() => setError(null)} />}
+      {!drawing && (
+      <>
       <label
         htmlFor={inputId}
         onDragOver={(e) => e.preventDefault()}
@@ -240,6 +271,8 @@ export function ImageUploadSheet<T>({
           )}
           <Toggle checked={trim} onChange={(v) => setOpt({ trim: v })} label="Trim empty edges" />
         </div>
+      )}
+      </>
       )}
       {children}
     </FormSheet>

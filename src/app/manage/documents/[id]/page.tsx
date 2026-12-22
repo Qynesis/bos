@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { requireActor } from "@/platform/auth/actor";
 import { getStudioDocument, kindLabel, studioOptions } from "@/modules/documents/queries";
-import { createPermission } from "@/modules/documents/service";
+import { canEditDocument, canIssueDocument } from "@/modules/documents/access";
 import { Studio } from "@/modules/documents/components/studio";
 import {
   acceptQuotationAction,
@@ -39,8 +39,8 @@ export default async function DocumentStudioPage({ params, searchParams }: { par
   const [doc, opts] = await Promise.all([getStudioDocument(actor, id), studioOptions(actor)]);
   if (!doc) notFound();
   const perms = {
-    edit: actor.can(createPermission(doc.kind), doc.projectId),
-    issue: actor.can("documents.issue", doc.projectId),
+    edit: canEditDocument(actor, doc),
+    issue: canIssueDocument(actor, doc),
     void: actor.can("documents.void"),
     pay: actor.can("finance.entry.create"),
     invoice: actor.can("documents.invoice.create", doc.projectId),

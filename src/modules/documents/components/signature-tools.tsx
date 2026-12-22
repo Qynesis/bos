@@ -15,7 +15,7 @@ const SIZES = [
   { label: "Large", value: 56 },
 ];
 
-const HELP = "Sign on plain white paper with a dark pen and take a sharp photo, or sign on a tablet. The white background is removed so the signature sits on the line.";
+const HELP = "Draw it with a mouse, finger or pen, or upload a sharp photo of it signed on plain white paper (the white background is removed).";
 
 /** Signature image controls for one slot: own signature, client's signature upload, and the printed size. */
 export function SignatureSlotTools({ slot, opts, onChange }: { slot: Slot; opts: StudioOpts; onChange: (patch: Partial<Slot>) => void }) {
@@ -84,13 +84,13 @@ export function SignatureSlotTools({ slot, opts, onChange }: { slot: Slot; opts:
           <ImageUploadSheet
             mode="signature"
             title="Client's signature"
-            description="A scan or photo of the client's signature. It's used on this document only."
+            description="Hand the device to the client to sign with a finger or pen, or upload a scan or photo of their signature. It's used on this document only."
             submitLabel="Place signature"
             action={signing.clientAction}
             onSuccess={(d) => onChange({ imageAssetId: d.assetId })}
             trigger={
               <Button type="button" size="sm" variant={slot.imageAssetId ? "ghost" : "tinted"}>
-                <Upload /> {slot.imageAssetId ? "Replace client's signature" : "Upload client's signature"}
+                <PenLine /> {slot.imageAssetId ? "Replace client's signature" : "Add client's signature"}
               </Button>
             }
           />

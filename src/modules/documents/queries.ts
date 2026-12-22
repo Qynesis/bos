@@ -6,12 +6,17 @@ import { receivedFor } from "@/modules/finance/ledger";
 import { parseModel, type DocumentModel } from "./model";
 import { parseInternal, type InternalData } from "./service";
 import { clientSafeStudio, kindLabel } from "./client-safe";
+import { canSeeDocument, ownInvoicesOnly } from "./access";
 
-/** Documents the person may see: everything with company-wide documents.view, else those of their projects. */
+/**
+ * Documents the person may see: everything with company-wide documents.view, else those of their projects, plus the
+ * invoices they started for new clients (documents.invoice.create_own).
+ */
 export function documentVisibility(actor: Actor): Prisma.DocumentWhereInput {
   if (actor.can("documents.view")) return {};
   const ids = [...actor.access.projects.entries()].filter(([, p]) => p.has("documents.view")).map(([id]) => id);
-  return { projectId: { in: ids } };
+  if (!actor.can("documents.invoice.create_own")) return { projectId: { in: ids } };
+  return { OR: [{ projectId: { in: ids } }, { kind: "INVOICE", projectId: null, createdById: actor.userId }] };
 }
 
 export const DOCUMENT_KINDS = ["QUOTATION", "INVOICE", "RECEIPT"] as const;
@@ -74,10 +79,12 @@ export async function listDocuments(actor: Actor, f: { kind?: DocumentKind; stat
       project: { select: { name: true, code: true } },
     },
   });
-  const invoiceIds = rows.filter((r) => r.kind === "INVOICE" && r.status !== "DRAFT").map((r) => r.id);
+  // Whether an invoice is paid is finance: not shown to someone who only makes their own invoices.
+  const seesPayments = actor.can("finance.view") || actor.canAnywhere("documents.invoice.create");
+  const invoiceIds = seesPayments ? rows.filter((r) => r.kind === "INVOICE" && r.status !== "DRAFT").map((r) => r.id) : [];
   const received = await receivedFor(invoiceIds);
   return rows.map((r) => {
-    const rec = r.kind === "INVOICE" && r.status !== "DRAFT" ? (received.get(r.id) ?? 0) : null;
+    const rec = seesPayments && r.kind === "INVOICE" && r.status !== "DRAFT" ? (received.get(r.id) ?? 0) : null;
     const total = Number(r.totalMinor);
     const model = r.model as { date?: string };
     return {
@@ -116,6 +123,7 @@ export type StudioDocument = {
   status: DocumentStatus;
   clientId: string | null;
   projectId: string | null;
+  createdById: string;
   client: { id: string; name: string; email: string | null; phone: string | null; whatsapp: string | null } | null;
   project: { id: string; name: string; code: string } | null;
   source: { id: string; kind: DocumentKind; number: string | null } | null;
@@ -127,6 +135,8 @@ export type StudioDocument = {
   shareLinks: { id: string; revision: number; createdAt: string; expiresAt: string | null; revokedAt: string | null; viewCount: number; lastViewedAt: string | null }[];
   payments: { id: string; entryNo: number; amountMinor: number; occurredOn: string; method: string | null; reference: string | null; reversed: boolean; direction: "IN" | "OUT" }[];
   receivedMinor: number;
+  /** Payments are shown (finance or full invoice access); off for someone who only makes their own invoices. */
+  showsPayments: boolean;
   totalMinor: number;
   currency: string;
   voidReason: string | null;
@@ -148,11 +158,12 @@ export async function getStudioDocument(actor: Actor, id: string): Promise<Studi
       ledgerEntries: { orderBy: { entryNo: "asc" }, include: { reversedBy: { select: { id: true } } } },
     },
   });
-  if (!d || !actor.can("documents.view", d.projectId)) return null;
+  if (!d || !canSeeDocument(actor, d)) return null;
   const issuerIds = [...new Set(d.issues.map((i) => i.issuedById))];
   const users = issuerIds.length ? await db.user.findMany({ where: { id: { in: issuerIds } }, select: { id: true, name: true } }) : [];
   const userName = new Map(users.map((u) => [u.id, u.name]));
   const received = d.ledgerEntries.reduce((a, e) => a + Number(e.amountMinor) * (e.direction === "IN" ? 1 : -1), 0);
+  // Payments are finance: not shown to someone who only makes their own invoices.
   const showMoney = actor.can("finance.view") || actor.can("documents.invoice.create", d.projectId);
   return {
     id: d.id,
@@ -163,6 +174,7 @@ export async function getStudioDocument(actor: Actor, id: string): Promise<Studi
     status: d.status,
     clientId: d.clientId,
     projectId: d.projectId,
+    createdById: d.createdById,
     client: d.client,
     project: d.project,
     source: d.sourceDocument,
@@ -194,6 +206,7 @@ export async function getStudioDocument(actor: Actor, id: string): Promise<Studi
         }))
       : [],
     receivedMinor: showMoney ? received : 0,
+    showsPayments: showMoney,
     totalMinor: Number(d.totalMinor),
     currency: d.currency,
     voidReason: d.voidReason,
@@ -205,15 +218,19 @@ export async function getStudioDocument(actor: Actor, id: string): Promise<Studi
 
 /** Choices for the studio's "for" pickers and signature slots. */
 export async function studioOptions(actor: Actor) {
+  // Someone who only makes invoices for new clients gets no client or project list, and no pickers.
+  const ownOnly = ownInvoicesOnly(actor);
   const [clients, projects, signatories, assets, own] = await Promise.all([
-    db.client.findMany({ orderBy: { name: "asc" }, take: 1000, select: { id: true, name: true, code: true } }),
-    db.project.findMany({
-      // Quotations and invoices are for clients, so in-house work isn't offered.
-      where: { kind: "CLIENT", ...(actor.can("documents.view") ? {} : { id: { in: [...actor.access.memberProjectIds] } }) },
-      orderBy: { createdAt: "desc" },
-      take: 500,
-      select: { id: true, name: true, code: true, clientId: true },
-    }),
+    !ownOnly && actor.can("clients.view") ? db.client.findMany({ orderBy: { name: "asc" }, take: 1000, select: { id: true, name: true, code: true } }) : [],
+    ownOnly
+      ? []
+      : db.project.findMany({
+          // Quotations and invoices are for clients, so in-house work isn't offered.
+          where: { kind: "CLIENT", ...(actor.can("documents.view") ? {} : { id: { in: [...actor.access.memberProjectIds] } }) },
+          orderBy: { createdAt: "desc" },
+          take: 500,
+          select: { id: true, name: true, code: true, clientId: true },
+        }),
     db.signatory.findMany({ where: { active: true }, orderBy: { displayName: "asc" }, select: { id: true, displayName: true, title: true, signatureAssetId: true, employee: { select: { userId: true } } } }),
     db.brandAsset.findMany({ where: { archived: false, kind: { in: ["LOGO", "IMAGE", "STAMP"] } }, orderBy: { createdAt: "desc" }, select: { id: true, kind: true, name: true } }),
     db.signatory.findFirst({ where: { employee: { userId: actor.userId } }, select: { id: true, active: true, signatureAssetId: true } }),
@@ -230,6 +247,9 @@ export async function studioOptions(actor: Actor) {
     ownSignature: own ? { id: own.id, hasImage: Boolean(own.signatureAssetId), active: own.active } : null,
     canAddOwnSignature: canOwn && Boolean(actor.employeeId),
     canManageSignatures: actor.can("documents.template.manage"),
+    /** May link the document to a client or project record (not when making own invoices for new clients). */
+    canLink: !ownOnly,
+    canSeeClients: actor.can("clients.view"),
   };
 }
 export type StudioOptions = Awaited<ReturnType<typeof studioOptions>>;
