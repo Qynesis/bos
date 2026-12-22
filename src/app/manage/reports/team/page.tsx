@@ -36,7 +36,7 @@ export default async function TeamReportsPage({ searchParams }: { searchParams: 
   const view = sp.view === "week" ? "week" : "day";
   const date = valid(sp.date);
   const base = "/manage/reports/team";
-  const filters = await teamFilterOptions();
+  const filters = await teamFilterOptions(actor);
   const step = view === "week" ? 7 : 1;
   const prev = addDays(view === "week" ? weekStart(date) : date, -step);
   const nextRaw = addDays(view === "week" ? weekStart(date) : date, step);

@@ -13,6 +13,8 @@ import { ExceptionsPanel, RolesPanel, SignInPanel } from "@/modules/access/compo
 import { EffectiveAccess } from "@/modules/access/components/effective-access";
 import { auditByUser, auditForPerson } from "@/modules/audit/queries";
 import { projectStatusLabel, projectStatusTone } from "@/modules/projects/schema";
+import { projectVisibility } from "@/modules/projects/queries";
+import type { Prisma } from "@/generated/prisma/client";
 import { Page } from "@/platform/ui/page";
 import { Group, KV, Row } from "@/platform/ui/group";
 import { Badge, type Tone } from "@/platform/ui/badge";
@@ -88,7 +90,7 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
 
       {tab === "overview" && <Overview p={p} canManage={canManage} />}
       {tab === "projects" && <Projects p={p} />}
-      {tab === "access" && p.account && <AccessTab p={p} account={p.account} canAssign={canAssign} actorIsSuperAdmin={actor.access.isSuperAdmin} />}
+      {tab === "access" && p.account && <AccessTab p={p} account={p.account} canAssign={canAssign} actorIsSuperAdmin={actor.access.isSuperAdmin} projectScope={projectVisibility(actor)} />}
       {tab === "salary" && p.compensation && (
         <SalaryTab p={p} records={p.compensation} canRecord={actor.can("employees.compensation.manage")} />
       )}
@@ -232,11 +234,12 @@ function Projects({ p }: { p: Person }) {
   );
 }
 
-async function AccessTab({ p, account, canAssign, actorIsSuperAdmin }: { p: Person; account: NonNullable<Person["account"]>; canAssign: boolean; actorIsSuperAdmin: boolean }) {
+async function AccessTab({ p, account, canAssign, actorIsSuperAdmin, projectScope }: { p: Person; account: NonNullable<Person["account"]>; canAssign: boolean; actorIsSuperAdmin: boolean; projectScope: Prisma.ProjectWhereInput }) {
   const [roles, breakdown, projects] = await Promise.all([
     globalRoles(),
     accessBreakdown(account.id),
-    db.project.findMany({ where: { status: { notIn: ["CLOSED", "CANCELLED"] } }, orderBy: { code: "desc" }, select: { id: true, code: true, name: true } }),
+    // Project exceptions can only name projects the person giving them can see.
+    db.project.findMany({ where: { AND: [projectScope, { status: { notIn: ["CLOSED", "CANCELLED"] } }] }, orderBy: { code: "desc" }, select: { id: true, code: true, name: true } }),
   ]);
   const first = p.fullName.split(" ")[0];
   // Only the super admin decides who is super admin or CEO, and what a CEO can do.

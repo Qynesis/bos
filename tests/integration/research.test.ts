@@ -69,14 +69,14 @@ describe("research projects", () => {
     expect((await listResearch(await as("Rafi"), { view: "mine" })).map((r) => r.code)).toEqual(["VOICE"]);
   });
 
-  it("show their findings to members and to people who open every project, not to the rest of the staff", async () => {
+  it("show their findings to members and the CEO; the rest of the staff don't see the research at all", async () => {
     expect(await feedOf("Outsider")).toBeNull();
     expect(await feedOf("Rafi")).not.toBeNull();
     expect(await feedOf("Ceo")).not.toBeNull();
     await expect(R.addEntry(await as("Outsider"), id, { kind: "REMARK", title: "Hi", body: "x" })).rejects.toThrow(/no longer exists|not found/i);
     await expect(buildReport(await as("Outsider"), id)).rejects.toThrow();
-    const [row] = await listResearch(await as("Outsider"), { view: "open" });
-    expect(row.contribution).toBeNull();
+    expect(await listResearch(await as("Outsider"), { view: "all" })).toEqual([]);
+    expect((await listResearch(await as("Ceo"), { view: "all" })).map((r) => r.code)).toEqual(["VOICE"]);
   });
 });
 

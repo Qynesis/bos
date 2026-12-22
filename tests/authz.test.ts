@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ALL_PERMISSIONS, DEFAULT_ROLES, PERMISSION_INDEX, isPermission } from "@/platform/authz/catalogue";
+import { ALL_PERMISSIONS, CEO_ONLY, DEFAULT_ROLES, PERMISSION_INDEX, isPermission } from "@/platform/authz/catalogue";
 import { hasAnywhere, hasPermission, resolveAccess, type AccessFacts } from "@/platform/authz/engine";
 import { assertCanEditRolePermissions, assertCanGrantRole, assertCanRemoveRole, assertCanSetException } from "@/modules/access/guards";
 
@@ -14,6 +14,16 @@ describe("permission catalogue", () => {
       if (r.permissions === "ALL") continue;
       for (const p of r.permissions) expect(isPermission(p), `${r.key}: ${p}`).toBe(true);
     }
+  });
+  it("keeps clients, money and every project for the CEO and the super admin", () => {
+    for (const r of DEFAULT_ROLES) {
+      if (r.permissions === "ALL") {
+        expect(["superadmin", "ceo"]).toContain(r.key);
+        continue;
+      }
+      expect(r.permissions.filter((p) => CEO_ONLY.includes(p)), r.key).toEqual([]);
+    }
+    for (const p of CEO_ONLY) expect(isPermission(p), p).toBe(true);
   });
   it("rejects unknown keys", () => {
     expect(isPermission("tickets.approve")).toBe(true);

@@ -99,6 +99,8 @@ export async function listOpenIntakes(actor: Actor) {
   });
 }
 
-export async function clientOptions() {
+/** Clients to pick from: only for people who can see clients. */
+export async function clientOptions(actor: Actor) {
+  if (!actor.can("clients.view")) return [];
   return db.client.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, code: true } });
 }

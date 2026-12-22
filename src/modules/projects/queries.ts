@@ -57,7 +57,7 @@ export async function projectStatusCounts(actor: Actor, kind?: ProjectKind) {
   return Object.fromEntries(g.map((x) => [x.status, x._count])) as Partial<Record<ProjectStatus, number>>;
 }
 
-/** Project detail for anyone who can open it. Money is only included with projects.financials.view. */
+/** Project detail for anyone who can open it. Money is only included with projects.financials.view, client contacts with clients.view. */
 export async function getProject(actor: Actor, id: string) {
   if (!canOpenProject(actor, id)) return null;
   const p = await db.project.findUnique({
@@ -81,7 +81,10 @@ export async function getProject(actor: Actor, id: string) {
   });
   if (!p) return null;
   const money = actor.can("projects.financials.view", id);
-  return { ...p, contractMinor: money ? p.contractMinor : null, canSeeMoney: money };
+  // Members who can't see clients get the client's name only: no contact details or requirements.
+  const clients = actor.can("clients.view");
+  const client = p.client && !clients ? { ...p.client, phone: null, email: null, whatsapp: null } : p.client;
+  return { ...p, client, intake: clients ? p.intake : null, contractMinor: money ? p.contractMinor : null, canSeeMoney: money, canSeeClient: clients };
 }
 export type ProjectDetail = NonNullable<Awaited<ReturnType<typeof getProject>>>;
 

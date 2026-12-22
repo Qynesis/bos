@@ -41,7 +41,8 @@ export function viewWhere(actor: Actor, view: TicketView): Prisma.TicketWhereInp
       };
     case "approvals": {
       const scope = approvableProjects(actor);
-      return scope ? { AND: [scope, { status: "OPEN" }] } : null;
+      // Only on projects the person can see: approving company-wide doesn't open every project.
+      return scope ? { AND: [scope, browsable(actor), { status: "OPEN" }] } : null;
     }
     case "opened":
       return { openedById: actor.userId };

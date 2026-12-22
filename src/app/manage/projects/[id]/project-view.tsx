@@ -72,7 +72,7 @@ export async function ProjectView({ actor, id, sp, section }: { actor: Actor; id
   const reqDone = p.requirements.filter((r) => r.done).length;
 
   const [clients, people, roles, activity] = await Promise.all([
-    canEdit ? clientOptions() : Promise.resolve([]),
+    canEdit ? clientOptions(actor) : Promise.resolve([]),
     canManageTeam && tab === "team" ? employeeOptions() : Promise.resolve([]),
     canManageTeam && tab === "team" ? projectRoleOptions() : Promise.resolve([]),
     tab === "activity" || tab === "overview" ? projectActivity(id, tab === "activity" ? 200 : 8) : Promise.resolve([]),
@@ -150,9 +150,13 @@ export async function ProjectView({ actor, id, sp, section }: { actor: Actor; id
           <span className="num">{p.code}</span>
           <span aria-hidden>·</span>
           {p.client ? (
-            <Link href={`/manage/clients/${p.client.id}`} className="text-accent hover:underline">
-              {p.client.name}
-            </Link>
+            p.canSeeClient ? (
+              <Link href={`/manage/clients/${p.client.id}`} className="text-accent hover:underline">
+                {p.client.name}
+              </Link>
+            ) : (
+              <span>{p.client.name}</span>
+            )
           ) : (
             <span>{projectKindLabel[p.kind]}</span>
           )}
@@ -172,7 +176,7 @@ export async function ProjectView({ actor, id, sp, section }: { actor: Actor; id
           {canEdit && (
             <EditProjectButton
               action={A.updateProjectAction.bind(null, id)}
-              clients={clients.map((c) => ({ id: c.id, name: c.name, code: c.code }))}
+              clients={p.canSeeClient ? clients.map((c) => ({ id: c.id, name: c.name, code: c.code })) : p.client ? [{ id: p.client.id, name: p.client.name, code: p.client.code }] : []}
               values={{
                 name: p.name,
                 kind: p.kind,
@@ -254,7 +258,7 @@ export async function ProjectView({ actor, id, sp, section }: { actor: Actor; id
             </Group>
           </div>
           <div className="space-y-8">
-            {p.client && (
+            {p.client && p.canSeeClient && (
               <Group title="Client">
                 <KV label="Name">
                   <Link href={`/manage/clients/${p.client.id}`} className="text-accent">

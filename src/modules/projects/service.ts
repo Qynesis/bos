@@ -112,6 +112,8 @@ export async function updateProject(actor: Actor, id: string, raw: ProjectInput)
   const before = await getOrThrow(id);
   const input = projectInput.parse(raw);
   const data = toData(input);
+  // Choosing a client means seeing the client list: people without it keep the project's client as it is.
+  if (data.clientId !== before.clientId && !actor.can("clients.view")) throw new AppError("Only someone who can see clients can change the project's client.", "FORBIDDEN", { clientId: "Ask a CEO to change the client." });
   if (before.kind === "CLIENT" && input.kind !== "CLIENT") {
     // Its paperwork and contract belong to the client, so the client can't be dropped from under them.
     const docs = await db.document.count({ where: { projectId: id } });

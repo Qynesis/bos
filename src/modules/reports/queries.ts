@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "@/platform/db";
 import type { Actor } from "@/platform/auth/actor";
 import { addDays, dateOnly, todayISO } from "@/platform/lib/dates";
+import { projectVisibility } from "@/modules/projects/queries";
 
 const itemSelect = {
   id: true,
@@ -156,10 +157,10 @@ export async function reminderTargets(date: string) {
   return people.map((p) => p.userId!);
 }
 
-export async function teamFilterOptions() {
+export async function teamFilterOptions(actor: Actor) {
   const [departments, projects] = await Promise.all([
     db.department.findMany({ where: { archived: false }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
-    db.project.findMany({ where: { status: { in: ["ACTIVE", "ON_HOLD", "QUOTED"] } }, orderBy: { code: "desc" }, select: { id: true, code: true, name: true } }),
+    db.project.findMany({ where: { AND: [projectVisibility(actor), { status: { in: ["ACTIVE", "ON_HOLD", "QUOTED"] } }] }, orderBy: { code: "desc" }, select: { id: true, code: true, name: true } }),
   ]);
   return { departments, projects };
 }

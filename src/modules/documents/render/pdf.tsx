@@ -3,7 +3,7 @@ import "server-only";
 import path from "node:path";
 import { Document, Font, Image, Page, Text, View, renderToBuffer, type DocumentProps } from "@react-pdf/renderer";
 import { longDate } from "@/platform/lib/dates";
-import { pricingTotals, sumColumn, termAmount, documentTotal, type Block, type DocumentModel } from "../model";
+import { pricingColumnTotals, pricingTotals, sumColumn, termAmount, documentTotal, type Block, type DocumentModel } from "../model";
 import { amount, blockExtras, boldRuns, makeResolver, money, richParts, type RenderContext, type Resolver } from "../resolve";
 
 export type PdfImage = { data: Buffer; format: "png" | "jpg"; width?: number | null; height?: number | null };
@@ -144,24 +144,28 @@ function PricingView({ s, b }: { s: S; b: Extract<Block, { type: "pricing" }> })
   const cols: Col[] = [
     { label: s.r(L.item), width: 1, align: "left", fixed: 48 },
     { label: s.r(L.description), width: 6, align: "left" },
+    ...b.columns.map((c) => ({ label: s.r(c.label), width: c.width, align: c.align })),
     ...(b.showQty ? [{ label: s.r(L.qty), width: 1, align: "right" as const, fixed: 46 }, { label: s.r(L.unitPrice), width: 1, align: "right" as const, fixed: 72 }] : []),
     { label: s.r(L.amount), width: 1, align: "right", fixed: b.showQty ? 92 : 116 },
   ];
   const rows: Cell[][] = b.items.map((it, i) => [
     { text: String(i + 1) },
     { text: s.r(it.description) },
+    ...b.columns.map((c) => ({ text: s.r(it.cells[c.id] ?? "") })),
     ...(b.showQty ? [{ text: `${it.qty}${it.unit ? ` ${it.unit}` : ""}` }, { text: amount(s.m, it.unitPrice) }] : []),
     { text: amount(s.m, t.lines[i]?.amount ?? 0) },
   ]);
-  const pad = b.showQty ? [{ text: "" }, { text: "" }] : [];
+  const pad = [...b.columns.map(() => ({ text: "" })), ...(b.showQty ? [{ text: "" }, { text: "" }] : [])];
   const line = (label: string, minor: number, bold = false): Cell[] => [{ text: "" }, { text: label, bold }, ...pad, { text: amount(s.m, minor), bold }];
+  // The Total row also carries the added-up columns ("60 days").
+  const sums = [...pricingColumnTotals(b).map((text) => ({ text })), ...(b.showQty ? [{ text: "" }, { text: "" }] : [])];
   if (b.discount || b.tax) {
     rows.push(line(s.r(L.subtotal), t.subtotal, true));
     if (b.discount && t.discount) rows.push(line(b.discount.type === "percent" ? `${b.discount.label} (${b.discount.value}%)` : b.discount.label, -t.discount));
     if (b.tax && t.tax) rows.push(line(`${b.tax.label} (${b.tax.percent}%)`, t.tax));
   }
   const hasAdj = b.adjustments.length > 0;
-  const total: Cell[] = [{ text: "" }, { text: s.r(L.total) }, ...pad, { text: amount(s.m, t.total) }];
+  const total: Cell[] = [{ text: "" }, { text: s.r(L.total) }, ...sums, { text: amount(s.m, t.total) }];
   if (!hasAdj) return <Grid s={s} cols={cols} rows={rows} total={total} />;
   rows.push(total.map((c) => ({ ...c, bold: true })));
   for (const adj of b.adjustments) rows.push(line(s.r(adj.label), adj.amount));

@@ -132,20 +132,47 @@ export type DefaultRole = {
   permissions: readonly Permission[] | "ALL";
 };
 
-const STAFF_BASE: Permission[] = [
+/**
+ * Only the CEO (and the super admin) see clients, money and every project. Other roles work on the projects they are
+ * assigned to; the CEO can still grant any of these to a role or a person under Access.
+ */
+export const CEO_ONLY: readonly Permission[] = [
   "projects.directory.view",
+  "projects.view_all",
+  "projects.create",
+  "projects.financials.view",
+  "tickets.view_all",
   "clients.view",
-  "employees.view",
-  "reports.daily.submit",
-  "messages.use",
-  "documents.signature.use_own",
+  "clients.create",
+  "clients.update",
+  "clients.internal.view",
+  "intake.link.create",
+  "intake.review",
+  "documents.view",
+  "documents.quote.create",
+  "documents.invoice.create",
+  "documents.issue",
+  "documents.void",
+  "documents.template.manage",
+  "documents.signature.use_others",
+  "finance.view",
+  "finance.entry.create",
+  "finance.entry.correct",
+  "finance.budget.manage",
+  "finance.categories.manage",
+  "employees.compensation.view",
+  "employees.compensation.manage",
+  "audit.view",
 ];
+
+const STAFF_BASE: Permission[] = ["employees.view", "reports.daily.submit", "messages.use", "documents.signature.use_own"];
 
 /**
  * Seeded roles; changes are audited.
  * - Super admin owns BOS: holds every permission, can't be limited, and alone decides who is CEO and what the CEO may do.
  * - CEO starts with every permission (new catalogue keys included), but only the super admin can turn any of them off.
  * - Everyone with "Edit what each role can do" can change the other roles.
+ * - No other role starts with anything in CEO_ONLY.
  */
 export const DEFAULT_ROLES: readonly DefaultRole[] = [
   {
@@ -156,103 +183,40 @@ export const DEFAULT_ROLES: readonly DefaultRole[] = [
     locked: true,
     permissions: "ALL",
   },
-  { key: "ceo", name: "CEO", description: "Runs the company.", scope: "GLOBAL", permissions: "ALL" },
+  { key: "ceo", name: "CEO", description: "Runs the company. Sees every client, project and the money.", scope: "GLOBAL", permissions: "ALL" },
   {
     key: "hr",
     name: "HR",
     description: "People, invites and access.",
     scope: "GLOBAL",
-    permissions: [
-      ...STAFF_BASE,
-      "employees.manage",
-      "employees.sensitive.view",
-      "employees.compensation.view",
-      "employees.compensation.manage",
-      "access.assign",
-      "access.roles.manage",
-      "reports.daily.view_team",
-      "messages.channels.manage",
-      "announcements.post",
-      "audit.view",
-    ],
+    permissions: [...STAFF_BASE, "employees.manage", "employees.sensitive.view", "access.assign", "access.roles.manage", "reports.daily.view_team", "messages.channels.manage", "announcements.post"],
   },
   {
     key: "manager",
     name: "Manager",
-    description: "Runs projects, approves and delegates work.",
+    description: "Runs the projects they are assigned to: approves and delegates work.",
     scope: "GLOBAL",
     permissions: [
       ...STAFF_BASE,
-      "projects.view_all",
-      "projects.create",
       "projects.update",
       "projects.members.manage",
-      "projects.financials.view",
-      "tickets.view_all",
       "tickets.routing.manage",
-      "clients.create",
-      "clients.update",
-      "clients.internal.view",
-      "intake.link.create",
-      "intake.review",
       "tickets.create",
       "tickets.approve",
       "tickets.assign",
       "tickets.update_any",
       "reports.daily.view_team",
-      "documents.view",
-      "documents.quote.create",
-      "documents.invoice.create",
-      "documents.issue",
       "announcements.post",
     ],
   },
-  {
-    key: "finance",
-    name: "Finance",
-    description: "Ledger, budgets, invoices and payments.",
-    scope: "GLOBAL",
-    permissions: [
-      ...STAFF_BASE,
-      "projects.view_all",
-      "projects.financials.view",
-      "clients.internal.view",
-      "documents.view",
-      "documents.invoice.create",
-      "documents.issue",
-      "documents.void",
-      "finance.view",
-      "finance.entry.create",
-      "finance.entry.correct",
-      "finance.budget.manage",
-      "finance.categories.manage",
-      "employees.compensation.view",
-    ],
-  },
-  {
-    key: "sales",
-    name: "Sales",
-    description: "Meets clients, takes requirements, prepares quotations.",
-    scope: "GLOBAL",
-    permissions: [
-      ...STAFF_BASE,
-      "clients.create",
-      "clients.update",
-      "clients.internal.view",
-      "intake.link.create",
-      "intake.review",
-      "projects.create",
-      "documents.view",
-      "documents.quote.create",
-      "documents.issue",
-    ],
-  },
+  { key: "finance", name: "Finance", description: "Ask the CEO to grant finance access under Access.", scope: "GLOBAL", permissions: STAFF_BASE },
+  { key: "sales", name: "Sales", description: "Ask the CEO to grant client and quotation access under Access.", scope: "GLOBAL", permissions: STAFF_BASE },
   {
     key: "support",
     name: "Support desk",
-    description: "Answers and routes tickets on every project.",
+    description: "Answers and routes tickets on the projects they are assigned to.",
     scope: "GLOBAL",
-    permissions: [...STAFF_BASE, "tickets.view_all", "tickets.create", "tickets.approve", "tickets.assign", "tickets.update_any"],
+    permissions: [...STAFF_BASE, "tickets.create", "tickets.approve", "tickets.assign", "tickets.update_any"],
   },
   { key: "staff", name: "Staff", description: "Everyone with an account.", scope: "GLOBAL", permissions: STAFF_BASE },
   // Project roles: their permissions apply only to the project the person is assigned to.
@@ -261,19 +225,7 @@ export const DEFAULT_ROLES: readonly DefaultRole[] = [
     name: "Project manager",
     description: "Leads one project.",
     scope: "PROJECT",
-    permissions: [
-      "projects.update",
-      "projects.members.manage",
-      "projects.financials.view",
-      "tickets.create",
-      "tickets.approve",
-      "tickets.assign",
-      "tickets.update_any",
-      "tickets.routing.manage",
-      "documents.view",
-      "documents.quote.create",
-      "announcements.post",
-    ],
+    permissions: ["projects.update", "projects.members.manage", "tickets.create", "tickets.approve", "tickets.assign", "tickets.update_any", "tickets.routing.manage", "announcements.post"],
   },
   {
     key: "project_support",
@@ -298,7 +250,7 @@ export const DEFAULT_ROLES: readonly DefaultRole[] = [
     name: "Client liaison",
     description: "Talks to the client for this project.",
     scope: "PROJECT",
-    permissions: ["tickets.create", "documents.view"],
+    permissions: ["tickets.create"],
   },
 ];
 

@@ -5,6 +5,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { dateOnly, todayISO, toISODate } from "@/platform/lib/dates";
 import { audienceWhere, canManageAnnouncement } from "./service";
 import type { Audience } from "./schema";
+import { projectVisibility } from "@/modules/projects/queries";
 
 /** Announcements addressed to the person (live audience rules), not withdrawn. */
 async function mineWhere(actor: Actor): Promise<Prisma.AnnouncementWhereInput> {
@@ -139,7 +140,7 @@ export async function postOptions(actor: Actor) {
   const [departments, projects] = await Promise.all([
     company ? db.department.findMany({ where: { archived: false }, orderBy: { name: "asc" }, select: { id: true, name: true } }) : [],
     db.project.findMany({
-      where: { status: { in: ["LEAD", "QUOTED", "ACTIVE", "ON_HOLD"] }, ...(projectIds ? { id: { in: projectIds } } : {}) },
+      where: { AND: [projectVisibility(actor), { status: { in: ["LEAD", "QUOTED", "ACTIVE", "ON_HOLD"] } }, projectIds ? { id: { in: projectIds } } : {}] },
       orderBy: { name: "asc" },
       select: { id: true, name: true, code: true },
     }),

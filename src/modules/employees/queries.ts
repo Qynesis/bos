@@ -4,6 +4,7 @@ import type { Actor } from "@/platform/auth/actor";
 import type { Prisma } from "@/generated/prisma/client";
 import { CEO_ROLE_KEY, SUPERADMIN_ROLE_KEY } from "@/platform/authz/catalogue";
 import { toISODate } from "@/platform/lib/dates";
+import { canOpenProject } from "@/modules/projects/queries";
 
 export type PeopleFilter = { q?: string; status?: string; department?: string };
 
@@ -154,7 +155,8 @@ export async function getPerson(actor: Actor, id: string) {
     reports: e.reports,
     userId: e.userId,
     isSelf,
-    projects: e.projectMembers.map((m) => ({ ...m.project, role: m.role.name, current: !m.removedAt, addedAt: m.createdAt })),
+    // Only projects the viewer can open themselves: a colleague's profile doesn't reveal the others.
+    projects: e.projectMembers.filter((m) => isSelf || canOpenProject(actor, m.project.id)).map((m) => ({ ...m.project, role: m.role.name, current: !m.removedAt, addedAt: m.createdAt })),
     sensitive: seeSensitive
       ? {
           personalEmail: e.personalEmail,

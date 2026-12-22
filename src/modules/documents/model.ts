@@ -52,6 +52,19 @@ export const pricingItem = z.object({
   qty: z.number().min(0).max(1e9).default(1),
   unit: z.string().max(20).default(""),
   unitPrice: z.number().int().min(-1e15).max(1e15).default(0),
+  /** Text for the block's extra columns, keyed by column id. */
+  cells: z.record(z.string(), z.string().max(500)).default({}),
+});
+/** A column of the pricing table between the description and the amount, e.g. "Days" or "Key work". */
+export const pricingColumn = z.object({
+  id,
+  label: z.string().max(40),
+  /** Relative width; the description column is 6. */
+  width: z.number().min(0.5).max(10).default(1.5),
+  align: align.default("left"),
+  /** Adds up the column's numbers in the Total row ("3", "2 days" → 5); `suffix` follows the sum (" days"). */
+  sum: z.boolean().default(false),
+  suffix: z.string().max(20).default(""),
 });
 export const pricingBlock = z.object({
   ...blockBase,
@@ -68,6 +81,7 @@ export const pricingBlock = z.object({
     })
     .default({ item: "Item", description: "Scope", qty: "Qty", unitPrice: "Rate", amount: "Amount ({currency})", subtotal: "Subtotal", total: "Total" }),
   showQty: z.boolean().default(false),
+  columns: z.array(pricingColumn).max(4).default([]),
   items: z.array(pricingItem).max(200),
   discount: z.object({ type: z.enum(["percent", "fixed"]), value: z.number().min(0), label: z.string().max(60).default("Discount") }).nullable().default(null),
   tax: z.object({ percent: z.number().min(0).max(100), label: z.string().max(60).default("VAT") }).nullable().default(null),
@@ -248,11 +262,19 @@ export function termAmount(term: { percent: number | null; fixed: number | null 
 }
 
 /** Sum of a table column's numeric cells ("3", "2 days" → 5). */
-export function sumColumn(b: z.infer<typeof tableBlock>, columnId: string): number {
+export function sumColumn(b: { rows: { cells: Record<string, string> }[] }, columnId: string): number {
   return b.rows.reduce((a, r) => {
     const n = parseFloat((r.cells[columnId] ?? "").replace(/,/g, ""));
     return a + (Number.isFinite(n) ? n : 0);
   }, 0);
+}
+
+/** "60", "1.5": how a column sum is written. */
+export const formatSum = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+
+/** What the pricing table's Total row shows under each extra column: the sum and its suffix, or nothing. */
+export function pricingColumnTotals(b: z.infer<typeof pricingBlock>): string[] {
+  return b.columns.map((c) => (c.sum ? `${formatSum(sumColumn({ rows: b.items }, c.id))}${c.suffix}` : ""));
 }
 
 export const BLOCK_LABELS: Record<BlockType, string> = {

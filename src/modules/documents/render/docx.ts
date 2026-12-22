@@ -18,7 +18,7 @@ import {
   type ParagraphChild,
 } from "docx";
 import { longDate } from "@/platform/lib/dates";
-import { documentTotal, pricingTotals, sumColumn, termAmount, type Block, type DocumentModel } from "../model";
+import { documentTotal, pricingColumnTotals, pricingTotals, sumColumn, termAmount, type Block, type DocumentModel } from "../model";
 import { amount, blockExtras, boldRuns, makeResolver, money, richParts, type RenderContext, type Resolver } from "../resolve";
 import type { PdfAssets, PdfImage } from "./pdf";
 
@@ -125,13 +125,17 @@ function block(c: Ctx, b: Block): (Paragraph | Table)[] {
       const cols: Col[] = [
         { label: c.r(L.item), width: 0.75, align: "left" },
         { label: c.r(L.description), width: 5, align: "left" },
+        // Extra columns are sized against the PDF's description width of 6.
+        ...b.columns.map((x) => ({ label: c.r(x.label), width: (x.width * 5) / 6, align: x.align })),
         ...(b.showQty ? [{ label: c.r(L.qty), width: 0.6, align: "right" as const }, { label: c.r(L.unitPrice), width: 1, align: "right" as const }] : []),
         { label: c.r(L.amount), width: 1.3, align: "right" },
       ];
-      const pad = b.showQty ? [{ text: "" }, { text: "" }] : [];
+      const pad = [...b.columns.map(() => ({ text: "" })), ...(b.showQty ? [{ text: "" }, { text: "" }] : [])];
+      const sums = [...pricingColumnTotals(b).map((text) => ({ text })), ...(b.showQty ? [{ text: "" }, { text: "" }] : [])];
       const rows: { text: string; bold?: boolean }[][] = b.items.map((it, i) => [
         { text: String(i + 1) },
         { text: c.r(it.description) },
+        ...b.columns.map((x) => ({ text: c.r(it.cells[x.id] ?? "") })),
         ...(b.showQty ? [{ text: `${it.qty}${it.unit ? ` ${it.unit}` : ""}` }, { text: amount(c.m, it.unitPrice) }] : []),
         { text: amount(c.m, T.lines[i]?.amount ?? 0) },
       ]);
@@ -141,7 +145,7 @@ function block(c: Ctx, b: Block): (Paragraph | Table)[] {
         if (b.discount && T.discount) rows.push(line(b.discount.type === "percent" ? `${b.discount.label} (${b.discount.value}%)` : b.discount.label, -T.discount));
         if (b.tax && T.tax) rows.push(line(`${b.tax.label} (${b.tax.percent}%)`, T.tax));
       }
-      let total = [{ text: "" }, { text: c.r(L.total) }, ...pad, { text: amount(c.m, T.total) }];
+      let total = [{ text: "" }, { text: c.r(L.total) }, ...sums, { text: amount(c.m, T.total) }];
       if (b.adjustments.length) {
         rows.push(total.map((x) => ({ ...x, bold: true })));
         for (const a of b.adjustments) rows.push(line(c.r(a.label), a.amount));

@@ -17,7 +17,7 @@ export default async function NewProjectPage({ searchParams }: { searchParams: P
   const sp = await searchParams;
   const intake = sp.intake ? await getIntake(actor, sp.intake) : null;
   if (sp.intake && !intake) notFound();
-  const [clients, people] = await Promise.all([clientOptions(), actor.can("projects.members.manage") ? employeeOptions() : Promise.resolve(null)]);
+  const [clients, people] = await Promise.all([clientOptions(actor), actor.can("projects.members.manage") ? employeeOptions() : Promise.resolve(null)]);
   const values: ProjectValues = intake
     ? {
         name: intake.title,

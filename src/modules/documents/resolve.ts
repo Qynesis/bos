@@ -4,7 +4,7 @@
  */
 import { currencySymbol, formatMoney, type MoneyDisplay } from "@/platform/money";
 import { longDate } from "@/platform/lib/dates";
-import { documentTotal, sumColumn, type Block, type DocumentModel } from "./model";
+import { documentTotal, formatSum, sumColumn, type Block, type DocumentModel } from "./model";
 
 export type RenderContext = {
   /** Issued number, or null for a draft. */
@@ -59,6 +59,9 @@ export function blockExtras(b: Block): Record<string, string> | undefined {
     const s = sumColumn(b, b.total.sumColumn);
     return { sum: Number.isInteger(s) ? String(s) : s.toFixed(1) };
   }
+  // A pricing table's first added-up column, e.g. "Timeline ({sum} days)".
+  const col = b.type === "pricing" ? b.columns.find((c) => c.sum) : undefined;
+  if (b.type === "pricing" && col) return { sum: formatSum(sumColumn({ rows: b.items }, col.id)) };
   return undefined;
 }
 

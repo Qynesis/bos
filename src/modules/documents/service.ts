@@ -440,6 +440,7 @@ export async function createInvoiceFromQuote(actor: Actor, quoteId: string, raw:
     const qp = qm.blocks.find((b) => b.type === "pricing" && !b.hidden);
     if (qp?.type === "pricing") {
       pricing.items = qp.items.map((i) => ({ ...i, id: newId("i") }));
+      pricing.columns = qp.columns;
       pricing.showQty = qp.showQty;
       pricing.discount = qp.discount;
       pricing.tax = qp.tax;
@@ -451,7 +452,9 @@ export async function createInvoiceFromQuote(actor: Actor, quoteId: string, raw:
     const amount = term ? termAmount(term, total) : input.percent ? Math.round((total * input.percent) / 100) : null;
     if (!amount || amount <= 0) throw new AppError("Enter the percentage to invoice.", "INVALID", { percent: "Enter a percentage." });
     const label = term ? term.label.replace(/^./, (c) => c.toUpperCase()) : `${input.percent}% payment`;
-    pricing.items = [{ id: newId("i"), description: `${label} for ${qm.projectName || "the project"}, ${ref}`, qty: 1, unit: "", unitPrice: amount }];
+    pricing.items = [{ id: newId("i"), description: `${label} for ${qm.projectName || "the project"}, ${ref}`, qty: 1, unit: "", unitPrice: amount, cells: {} }];
+    // One line for a share of the quotation: the quotation's per-phase columns (days, key work) don't apply to it.
+    pricing.columns = [];
     titleBit = label;
   }
   // Earlier invoices on the same quotation are listed for reference in the notes.
@@ -545,7 +548,10 @@ export async function createReceiptForPayment(actor: Actor, entryId: string): Pr
   model.currencyDisplay = im.currencyDisplay;
   model.date = e.occurredOn.toISOString().slice(0, 10);
   const pricing = model.blocks.find((b) => b.type === "pricing");
-  if (pricing?.type === "pricing") pricing.items = [{ id: newId("i"), description: `Payment against invoice ${inv.number}`, qty: 1, unit: "", unitPrice: Number(e.amountMinor) }];
+  if (pricing?.type === "pricing") {
+    pricing.items = [{ id: newId("i"), description: `Payment against invoice ${inv.number}`, qty: 1, unit: "", unitPrice: Number(e.amountMinor), cells: {} }];
+    pricing.columns = [];
+  }
   const method = model.blocks.find((b) => b.type === "richText");
   if (method?.type === "richText") method.text = `Payment method: **${e.method ?? "Other"}**${e.reference ? `  ·  Reference: ${e.reference}` : ""}`;
   const doc = await db.$transaction(async (tx) => {
